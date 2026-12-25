@@ -31,3 +31,7 @@
 ```
 
 > 注：签名密钥文件位于本地 `keystore/` 目录（已加入 `.gitignore` 防止泄露），本地自行编译可通过环境变量 `METRO_STORE_PASS` / `METRO_KEY_PASS` 或修改 `app/build.gradle.kts` 指定个人签名配置。
+
+## 开源协议
+
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。任何基于本项目的修改与再分发均须遵循 GPL-3.0 协议保持开源并保留原作者署名。
