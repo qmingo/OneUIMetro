@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="OneUI Metro"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- Xposed / LSPosed 模块元数据 -->
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="为三星 One UI Home 注入 WP7 / WP8 / Win8 动态磁贴桌面（支持折叠屏双形态、原生归位动画、视差透底与通知动态磁贴）" />
+        <meta-data android:name="xposedminversion" android:value="93" />
+        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+        <meta-data android:name="xposedsharedprefs" android:value="true" />
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".AlbumPickerActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 实时通知与媒体会话监听服务（为 Win8 动态磁贴提供未读数、消息摘要与音乐控制） -->
+        <service
+            android:name=".service.MetroNotificationService"
+            android:exported="true"
+            android:label="OneUI Metro 动态磁贴数据源"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- 布局备份文件跨进程读写接收器（保存到 Android/data/com.oneui.metro/files/backups/） -->
+        <receiver
+            android:name=".service.LayoutBackupReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.oneui.metro.ACTION_SAVE_LAYOUT_BACKUP" />
+                <action android:name="com.oneui.metro.ACTION_LIST_LAYOUT_BACKUPS" />
+                <action android:name="com.oneui.metro.ACTION_LOAD_LAYOUT_BACKUP" />
+                <action android:name="com.oneui.metro.ACTION_REQUEST_ALL_CONTACTS" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
