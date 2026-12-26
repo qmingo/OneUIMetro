@@ -160,7 +160,7 @@ enum class ClassicThemePack(
         uniformSystemTileColor = true,
         accentColorIndex = 0,
         tileAlphaPercent = 100,
-        monochromeIcons = true
+        monochromeIcons = false
     ),
     LUMIA_1020_YELLOW(
         title = "Lumia 1020 柠檬黄",
@@ -171,7 +171,7 @@ enum class ClassicThemePack(
         uniformSystemTileColor = true,
         accentColorIndex = 5,
         tileAlphaPercent = 100,
-        monochromeIcons = true
+        monochromeIcons = false
     ),
     ZUNE_HD_MAGENTA(
         title = "Zune HD 暗夜洋红",
@@ -182,7 +182,7 @@ enum class ClassicThemePack(
         uniformSystemTileColor = true,
         accentColorIndex = 9,
         tileAlphaPercent = 96,
-        monochromeIcons = true
+        monochromeIcons = false
     ),
     SURFACE_RT_TEAL(
         title = "Surface RT 极光青",
@@ -204,7 +204,7 @@ enum class ClassicThemePack(
         uniformSystemTileColor = true,
         accentColorIndex = 3,
         tileAlphaPercent = 100,
-        monochromeIcons = true
+        monochromeIcons = false
     )
 }
 
