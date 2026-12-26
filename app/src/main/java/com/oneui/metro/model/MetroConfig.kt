@@ -92,9 +92,120 @@ data class PinnedTile(
         const val COUNTDOWN_PREFIX = "countdown:"
         const val NOTE_PREFIX = "note:"
         const val PAIR_PREFIX = "pair:"
+        const val PET_PREFIX = "pet:"
+        const val HABIT_PREFIX = "habit:"
         const val WIDGET_PREFIX = "widget:"
         const val SHORTCUT_PREFIX = "shortcut:"
     }
+}
+
+enum class PetKind(val id: Int, val label: String) {
+    CAT(0, "极简小猫"),
+    DOG(1, "元气柴犬"),
+    GHOST(2, "像素幽灵"),
+    ASTRO(3, "太空人");
+
+    companion object {
+        fun fromId(id: Int): PetKind = entries.firstOrNull { it.id == id } ?: CAT
+    }
+}
+
+data class PetTileData(
+    val id: String,
+    val name: String,
+    val kindId: Int = PetKind.CAT.id,
+    val color: Int = Color.parseColor("#0072C6")
+)
+
+data class HabitTileData(
+    val id: String,
+    val title: String,
+    val unit: String = "次",
+    val dailyTarget: Int = 1,
+    val todayCount: Int = 0,
+    val lastDate: String = "",
+    val streak: Int = 0,
+    val color: Int = Color.parseColor("#008A17")
+)
+
+/** 经典怀旧一键主题套装（Lumia / Zune / Surface / WP7） */
+enum class ClassicThemePack(
+    val title: String,
+    val subtitle: String,
+    val previewColor: Int,
+    val appearance: ColorAppearance,
+    val bgPreset: BgPreset,
+    val uniformSystemTileColor: Boolean,
+    val accentColorIndex: Int,
+    val tileAlphaPercent: Int,
+    val monochromeIcons: Boolean
+) {
+    DEFAULT_COLORFUL(
+        title = "↺ 恢复默认多彩",
+        subtitle = "退出怀旧套装 · 默认浅色多彩",
+        previewColor = Color.parseColor("#334155"),
+        appearance = ColorAppearance.LIGHT,
+        bgPreset = BgPreset.DEEP_TEAL,
+        uniformSystemTileColor = false,
+        accentColorIndex = 0,
+        tileAlphaPercent = 88,
+        monochromeIcons = false
+    ),
+    LUMIA_920_CYAN(
+        title = "Lumia 920 湖蓝青",
+        subtitle = "经典诺基亚蓝 · 纯黑极简",
+        previewColor = Color.parseColor("#1080DD"),
+        appearance = ColorAppearance.DARK,
+        bgPreset = BgPreset.DEEP_TEAL,
+        uniformSystemTileColor = true,
+        accentColorIndex = 0,
+        tileAlphaPercent = 100,
+        monochromeIcons = true
+    ),
+    LUMIA_1020_YELLOW(
+        title = "Lumia 1020 柠檬黄",
+        subtitle = "传奇明黄高亮 · 纯黑高对比",
+        previewColor = Color.parseColor("#E3C800"),
+        appearance = ColorAppearance.DARK,
+        bgPreset = BgPreset.AMBER_SHARDS,
+        uniformSystemTileColor = true,
+        accentColorIndex = 5,
+        tileAlphaPercent = 100,
+        monochromeIcons = true
+    ),
+    ZUNE_HD_MAGENTA(
+        title = "Zune HD 暗夜洋红",
+        subtitle = "微软音乐传奇 · 品红暗黑",
+        previewColor = Color.parseColor("#D80073"),
+        appearance = ColorAppearance.DARK,
+        bgPreset = BgPreset.CRIMSON_PRISM,
+        uniformSystemTileColor = true,
+        accentColorIndex = 9,
+        tileAlphaPercent = 96,
+        monochromeIcons = true
+    ),
+    SURFACE_RT_TEAL(
+        title = "Surface RT 极光青",
+        subtitle = "Win8.1 官方青绿 · 清爽白底",
+        previewColor = Color.parseColor("#00ABA9"),
+        appearance = ColorAppearance.LIGHT,
+        bgPreset = BgPreset.AURORA_RIBBON,
+        uniformSystemTileColor = false,
+        accentColorIndex = 2,
+        tileAlphaPercent = 92,
+        monochromeIcons = false
+    ),
+    WP7_MONO_CONTRAST(
+        title = "WP7 纯白高对比",
+        subtitle = "初代芒果风 · 翠绿纯平",
+        previewColor = Color.parseColor("#339933"),
+        appearance = ColorAppearance.LIGHT,
+        bgPreset = BgPreset.BOTANICAL_DARK,
+        uniformSystemTileColor = true,
+        accentColorIndex = 3,
+        tileAlphaPercent = 100,
+        monochromeIcons = true
+    )
 }
 
 data class LiveNotice(
@@ -358,6 +469,8 @@ data class MetroConfig(
     val hideNavBar: Boolean = false,
     val doubleTapToSleep: Boolean = true,
     val autoTimeWallpaper: Boolean = false,
+    val flexDeskClockEnabled: Boolean = true,
+    val gyroRevealEnabled: Boolean = false,
     val userName: String = "",
     val weatherCity: String = "北京",
     val weatherLat: Double = 39.9042,
@@ -384,6 +497,8 @@ data class MetroConfig(
             .putBoolean(KEY_HIDE_NAV_BAR, hideNavBar)
             .putBoolean(KEY_DOUBLE_TAP_SLEEP, doubleTapToSleep)
             .putBoolean(KEY_AUTO_TIME_WP, autoTimeWallpaper)
+            .putBoolean(KEY_FLEX_DESK_CLOCK, flexDeskClockEnabled)
+            .putBoolean(KEY_GYRO_REVEAL, gyroRevealEnabled)
             .putString(KEY_USER_NAME, userName)
             .putString(KEY_WEATHER_CITY, weatherCity)
             .putString(KEY_WEATHER_LAT, weatherLat.toString())
@@ -411,6 +526,8 @@ data class MetroConfig(
         putBoolean(KEY_HIDE_NAV_BAR, hideNavBar)
         putBoolean(KEY_DOUBLE_TAP_SLEEP, doubleTapToSleep)
         putBoolean(KEY_AUTO_TIME_WP, autoTimeWallpaper)
+        putBoolean(KEY_FLEX_DESK_CLOCK, flexDeskClockEnabled)
+        putBoolean(KEY_GYRO_REVEAL, gyroRevealEnabled)
         putString(KEY_USER_NAME, userName)
         putString(KEY_WEATHER_CITY, weatherCity)
         putDouble(KEY_WEATHER_LAT, weatherLat)
@@ -467,6 +584,9 @@ data class MetroConfig(
         private const val KEY_COUNTDOWNS_JSON = "custom_countdowns_json_v1"
         private const val KEY_NOTES_JSON = "custom_notes_json_v1"
         private const val KEY_APP_PAIRS_JSON = "custom_app_pairs_json_v1"
+        private const val KEY_PET_TILES_JSON = "custom_pet_tiles_json_v1"
+        private const val KEY_HABIT_TILES_JSON = "custom_habit_tiles_json_v1"
+        private const val KEY_HIDDEN_PACKAGES_JSON = "hidden_packages_json_v1"
 
         const val ACTION_LIVE_ACTIVITY_UPDATE = "com.oneui.metro.ACTION_LIVE_ACTIVITY_UPDATE"
         const val EXTRA_LA_ACTIVE = "la_active"
@@ -564,6 +684,8 @@ data class MetroConfig(
         private const val KEY_HIDE_NAV_BAR = "hide_nav_bar"
         private const val KEY_DOUBLE_TAP_SLEEP = "double_tap_to_sleep"
         private const val KEY_AUTO_TIME_WP = "auto_time_wallpaper"
+        private const val KEY_FLEX_DESK_CLOCK = "flex_desk_clock_enabled"
+        private const val KEY_GYRO_REVEAL = "gyro_reveal_enabled"
         private const val KEY_KNOWN_SHORTCUTS = "known_pinned_shortcuts_v2"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_WEATHER_CITY = "weather_city"
@@ -627,6 +749,8 @@ data class MetroConfig(
             hideNavBar = prefs.getBoolean(KEY_HIDE_NAV_BAR, false),
             doubleTapToSleep = prefs.getBoolean(KEY_DOUBLE_TAP_SLEEP, true),
             autoTimeWallpaper = prefs.getBoolean(KEY_AUTO_TIME_WP, false),
+            flexDeskClockEnabled = prefs.getBoolean(KEY_FLEX_DESK_CLOCK, true),
+            gyroRevealEnabled = prefs.getBoolean(KEY_GYRO_REVEAL, false),
             userName = prefs.getString(KEY_USER_NAME, "") ?: "",
             weatherCity = prefs.getString(KEY_WEATHER_CITY, "北京") ?: "北京",
             weatherLat = prefs.getString(KEY_WEATHER_LAT, "39.9042")?.toDoubleOrNull() ?: 39.9042,
@@ -655,6 +779,8 @@ data class MetroConfig(
                 hideNavBar = b.getBoolean(KEY_HIDE_NAV_BAR, false),
                 doubleTapToSleep = b.getBoolean(KEY_DOUBLE_TAP_SLEEP, true),
                 autoTimeWallpaper = b.getBoolean(KEY_AUTO_TIME_WP, false),
+                flexDeskClockEnabled = b.getBoolean(KEY_FLEX_DESK_CLOCK, true),
+                gyroRevealEnabled = b.getBoolean(KEY_GYRO_REVEAL, false),
                 userName = b.getString(KEY_USER_NAME, "") ?: "",
                 weatherCity = b.getString(KEY_WEATHER_CITY, "北京") ?: "北京",
                 weatherLat = b.getDouble(KEY_WEATHER_LAT, 39.9042),
@@ -1672,5 +1798,110 @@ data class MetroConfig(
             }
             true
         }.getOrDefault(false)
+
+        fun loadPetTiles(context: Context): LinkedHashMap<String, PetTileData> {
+            val out = linkedMapOf<String, PetTileData>()
+            runCatching {
+                val raw = context.getSharedPreferences(HOST_PINS_PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_PET_TILES_JSON, null) ?: return@runCatching
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    if (id.isEmpty()) continue
+                    out[id] = PetTileData(
+                        id = id,
+                        name = o.optString("name", "小宠").ifBlank { "小宠" },
+                        kindId = o.optInt("kindId", PetKind.CAT.id),
+                        color = o.optInt("color", Color.parseColor("#0072C6"))
+                    )
+                }
+            }
+            return out
+        }
+
+        fun savePetTiles(context: Context, map: Map<String, PetTileData>) {
+            runCatching {
+                val arr = org.json.JSONArray()
+                map.values.forEach { p ->
+                    arr.put(org.json.JSONObject().apply {
+                        put("id", p.id)
+                        put("name", p.name)
+                        put("kindId", p.kindId)
+                        put("color", p.color)
+                    })
+                }
+                context.getSharedPreferences(HOST_PINS_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_PET_TILES_JSON, arr.toString()).apply()
+            }
+        }
+
+        fun loadHabitTiles(context: Context): LinkedHashMap<String, HabitTileData> {
+            val out = linkedMapOf<String, HabitTileData>()
+            runCatching {
+                val raw = context.getSharedPreferences(HOST_PINS_PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_HABIT_TILES_JSON, null) ?: return@runCatching
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    if (id.isEmpty()) continue
+                    out[id] = HabitTileData(
+                        id = id,
+                        title = o.optString("title", "喝水").ifBlank { "喝水" },
+                        unit = o.optString("unit", "次").ifBlank { "次" },
+                        dailyTarget = o.optInt("dailyTarget", 1).coerceIn(1, 99),
+                        todayCount = o.optInt("todayCount", 0).coerceAtLeast(0),
+                        lastDate = o.optString("lastDate", ""),
+                        streak = o.optInt("streak", 0).coerceAtLeast(0),
+                        color = o.optInt("color", Color.parseColor("#008A17"))
+                    )
+                }
+            }
+            return out
+        }
+
+        fun saveHabitTiles(context: Context, map: Map<String, HabitTileData>) {
+            runCatching {
+                val arr = org.json.JSONArray()
+                map.values.forEach { h ->
+                    arr.put(org.json.JSONObject().apply {
+                        put("id", h.id)
+                        put("title", h.title)
+                        put("unit", h.unit)
+                        put("dailyTarget", h.dailyTarget)
+                        put("todayCount", h.todayCount)
+                        put("lastDate", h.lastDate)
+                        put("streak", h.streak)
+                        put("color", h.color)
+                    })
+                }
+                context.getSharedPreferences(HOST_PINS_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_HABIT_TILES_JSON, arr.toString()).apply()
+            }
+        }
+
+        fun loadHiddenPackages(context: Context): MutableSet<String> {
+            val out = linkedSetOf<String>()
+            runCatching {
+                val raw = context.getSharedPreferences(HOST_PINS_PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_HIDDEN_PACKAGES_JSON, null) ?: return@runCatching
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val pkg = arr.optString(i).trim()
+                    if (pkg.isNotEmpty()) out.add(pkg)
+                }
+            }
+            return out
+        }
+
+        fun saveHiddenPackages(context: Context, pkgs: Set<String>) {
+            runCatching {
+                val arr = org.json.JSONArray()
+                pkgs.forEach { arr.put(it) }
+                    context.getSharedPreferences(HOST_PINS_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_HIDDEN_PACKAGES_JSON, arr.toString()).apply()
+            }
+        }
     }
 }

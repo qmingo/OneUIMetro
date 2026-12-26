@@ -35,6 +35,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.oneui.metro.model.BgPreset
+import com.oneui.metro.model.ClassicThemePack
 import com.oneui.metro.model.LiveNotice
 import com.oneui.metro.model.MediaState
 import com.oneui.metro.model.MetroConfig
@@ -336,6 +337,75 @@ class MainActivity : Activity() {
         panel.addView(makeMetroSwitchRow("双击桌面空白处息屏锁屏", config.doubleTapToSleep) { checked ->
             commitConfigChange(config.copy(doubleTapToSleep = checked), immediate = true)
         })
+        panel.addView(makeMetroSwitchRow("折叠屏 90° 悬停防烧屏摆件模式", config.flexDeskClockEnabled) { checked ->
+            commitConfigChange(config.copy(flexDeskClockEnabled = checked), immediate = true)
+        })
+        panel.addView(makeMetroSwitchRow("磁贴微重力 3D 光泽与轻倾斜", config.gyroRevealEnabled) { checked ->
+            commitConfigChange(config.copy(gyroRevealEnabled = checked), immediate = true)
+        })
+
+        // 经典怀旧一键主题套装（Lumia / Zune / Surface / WP7）
+        panel.addView(makeSectionTitle("Lumia / Zune 经典一键主题套装"))
+        val themePackScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val themePackStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (4 * d).toInt(), 0, (6 * d).toInt())
+        }
+        ClassicThemePack.entries.forEach { pack ->
+            val packCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(pack.previewColor)
+                setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+                isClickable = true
+                isFocusable = true
+                val titleTv = TextView(this@MainActivity).apply {
+                    text = pack.title
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                }
+                val subTv = TextView(this@MainActivity).apply {
+                    text = pack.subtitle
+                    setTextColor(Color.argb(220, 255, 255, 255))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    maxLines = 1
+                    setPadding(0, (2 * d).toInt(), 0, 0)
+                }
+                addView(titleTv)
+                addView(subTv)
+                setOnClickListener {
+                    commitConfigChange(
+                        config.copy(
+                            appearance = pack.appearance,
+                            bgPreset = pack.bgPreset,
+                            uniformSystemTileColor = pack.uniformSystemTileColor,
+                            accentColorIndex = pack.accentColorIndex,
+                            tileAlphaPercent = pack.tileAlphaPercent,
+                            monochromeIcons = pack.monochromeIcons
+                        ),
+                        immediate = true
+                    )
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (pack == ClassicThemePack.DEFAULT_COLORFUL) "已恢复默认多彩 Metro 风格" else "已一键应用「${pack.title}」主题套装",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    recreate()
+                }
+            }
+            themePackStrip.addView(
+                packCard,
+                LinearLayout.LayoutParams((152 * d).toInt(), (58 * d).toInt()).apply {
+                    rightMargin = (8 * d).toInt()
+                }
+            )
+        }
+        themePackScroll.addView(themePackStrip)
+        panel.addView(themePackScroll)
 
         // 分区 2：Win8.1 官方抽象背景选择 + 自定义背景图
         panel.addView(makeSectionTitle("Win8 官方抽象背景"))

@@ -60,6 +60,9 @@ import android.widget.TextView
 import android.widget.Toast
 import com.oneui.metro.model.AlbumEffect
 import com.oneui.metro.model.AppPairTileData
+import com.oneui.metro.model.HabitTileData
+import com.oneui.metro.model.PetKind
+import com.oneui.metro.model.PetTileData
 import com.oneui.metro.model.BgPreset
 import com.oneui.metro.model.CalendarEventItem
 import com.oneui.metro.model.ContactTileData
@@ -523,6 +526,25 @@ class MetroHomeOverlay(
     private var countdownsMap: MutableMap<String, CountdownTileData> = MetroConfig.loadCountdowns(context)
     private var noteTilesMap: MutableMap<String, NoteTileData> = MetroConfig.loadNoteTiles(context)
     private var appPairsMap: MutableMap<String, AppPairTileData> = MetroConfig.loadAppPairs(context)
+    private var petTilesMap: MutableMap<String, PetTileData> = MetroConfig.loadPetTiles(context)
+    private val petTileViewsMap = mutableMapOf<String, MetroPetTileView>()
+    private var habitTilesMap: MutableMap<String, HabitTileData> = MetroConfig.loadHabitTiles(context)
+    private val habitTileViewsMap = mutableMapOf<String, MetroHabitTileView>()
+    private var hiddenPackages: MutableSet<String> = MetroConfig.loadHiddenPackages(context)
+    private var flexClockOverlay: MetroFlexClockOverlay? = null
+    private val gyroVisibleRect = android.graphics.Rect()
+    private val gyroRevealController: MetroGyroRevealController? = if (!isPreviewMode) {
+        MetroGyroRevealController(context) { nx, ny ->
+            val enabled = config.gyroRevealEnabled && selectedEditPkg == null
+            allRenderedTiles.forEach { tile ->
+                if (!enabled) {
+                    tile.setGyroReveal(0f, 0f, false)
+                } else if (tile.isAttachedToWindow && tile.isShown && tile.getGlobalVisibleRect(gyroVisibleRect)) {
+                    tile.setGyroReveal(nx, ny, true)
+                }
+            }
+        }
+    } else null
     private var currentLiveActivity: LiveActivityState? = null
     private var liveActivityCatView: TextView? = null
     private var liveActivityTitleView: TextView? = null
@@ -1012,6 +1034,35 @@ class MetroHomeOverlay(
             }
         )
         addView(charmBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        if (!isPreviewMode) {
+            val flex = MetroFlexClockOverlay(
+                context = context,
+                onMediaCommand = { cmd -> handleMediaControlClick(cmd) },
+                onHabitClicked = { hid ->
+                    val tileView = tileByPackage["${PinnedTile.HABIT_PREFIX}$hid"]
+                    if (tileView != null) {
+                        incrementHabitTile(hid, tileView)
+                    } else {
+                        val cur = habitTilesMap[hid]
+                        if (cur != null) {
+                            val norm = normalizeHabitForToday(cur)
+                            val nc = norm.todayCount + 1
+                            val justDone = norm.todayCount < norm.dailyTarget && nc >= norm.dailyTarget
+                            habitTilesMap[hid] = norm.copy(
+                                todayCount = nc,
+                                streak = if (justDone) norm.streak + 1 else norm.streak
+                            )
+                            MetroConfig.saveHabitTiles(context, habitTilesMap)
+                        }
+                    }
+                }
+            )
+            flex.setFeatureEnabled(config.flexDeskClockEnabled)
+            flexClockOverlay = flex
+            addView(flex, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+        gyroRevealController?.setEnabled(config.gyroRevealEnabled)
     }
 
     private fun makeGap(dp: Int): View = View(context).apply {
@@ -1492,6 +1543,10 @@ class MetroHomeOverlay(
     }
 
     fun handleBackPress(): Boolean {
+        if (flexClockOverlay?.isFlexVisible() == true) {
+            flexClockOverlay?.hideFlexMode()
+            return true
+        }
         if (closeWp7ContextMenu()) return true
         if (closePeopleHub()) return true
         if (closeSemanticZoom()) return true
@@ -1929,6 +1984,8 @@ class MetroHomeOverlay(
                             it.packageName.startsWith(PinnedTile.COUNTDOWN_PREFIX) ||
                             it.packageName.startsWith(PinnedTile.NOTE_PREFIX) ||
                             it.packageName.startsWith(PinnedTile.PAIR_PREFIX) ||
+                            it.packageName.startsWith(PinnedTile.PET_PREFIX) ||
+                            it.packageName.startsWith(PinnedTile.HABIT_PREFIX) ||
                             it.packageName.startsWith(PinnedTile.WIDGET_PREFIX) ||
                             it.packageName.startsWith(PinnedTile.SHORTCUT_PREFIX) ||
                             appMap.containsKey(it.packageName)
@@ -2158,6 +2215,9 @@ class MetroHomeOverlay(
         customNewsViewsMap.clear()
         customAlbumViewsMap.values.forEach { it.setActive(false) }
         customAlbumViewsMap.clear()
+        petTileViewsMap.values.forEach { it.setActive(false) }
+        petTileViewsMap.clear()
+        habitTileViewsMap.clear()
         liveActivityCatView = null
         liveActivityTitleView = null
         liveActivityDetailView = null
@@ -2184,6 +2244,8 @@ class MetroHomeOverlay(
                 pin.packageName.startsWith(PinnedTile.COUNTDOWN_PREFIX) ||
                 pin.packageName.startsWith(PinnedTile.NOTE_PREFIX) ||
                 pin.packageName.startsWith(PinnedTile.PAIR_PREFIX) ||
+                pin.packageName.startsWith(PinnedTile.PET_PREFIX) ||
+                pin.packageName.startsWith(PinnedTile.HABIT_PREFIX) ||
                 pin.packageName.startsWith(PinnedTile.WIDGET_PREFIX) ||
                 pin.packageName.startsWith(PinnedTile.SHORTCUT_PREFIX) ||
                 appMap.containsKey(pin.packageName)
@@ -3721,6 +3783,97 @@ class MetroHomeOverlay(
             return
         }
 
+        // 电子宠物动态磁贴（pet:<id>，纯白矢量剪影 + 联动充电/低电量/天气/音乐/点击摸头）
+        if (pin.packageName.startsWith(PinnedTile.PET_PREFIX)) {
+            val petId = pin.packageName.removePrefix(PinnedTile.PET_PREFIX)
+            val data = petTilesMap[petId] ?: return
+            val tileTitle = pin.customLabel?.takeIf { it.isNotBlank() } ?: data.name
+            val tileColor = pin.customColor ?: data.color
+            val petView = MetroPetTileView(context, PetKind.fromId(data.kindId), tileTitle)
+            petTileViewsMap[petId] = petView
+            syncPetEnvironments()
+            petView.setActive(isActive)
+
+            val tile = MetroTileView(context, tileTitle, isLiveCard = true).apply {
+                setCustomFrontView(petView)
+                setWp7Mode(isActiveWp7OuterMode())
+                setWp8FlatMode(isActiveWp8OuterMode())
+                setForceOpaque(pin.forceOpaque)
+                applyStyle(config, tileColor)
+                setOnClickListener {
+                    if (selectedEditPkg != null) {
+                        if (selectedEditPkg == pin.packageName) clearEditSelection() else selectTileForEdit(pin.packageName)
+                    } else {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        petView.triggerPetTap()
+                    }
+                }
+                setOnLongClickListener {
+                    selectTileForEdit(pin.packageName)
+                    notifyLongPressEnteredEdit()
+                    true
+                }
+                onCornerResizeClick = { cycleSelectedTileSize() }
+                onCornerUnpinClick = { unpinSelectedTile() }
+                onDragStartRequest = {
+                    startDragAndDrop(ClipData.newPlainText("tile", pin.packageName), DragShadowBuilder(this), pin.packageName, 0)
+                }
+            }
+            attachTileDropTarget(tile, pin.packageName, pin.group)
+            tileByPackage[pin.packageName] = tile
+            allRenderedTiles.add(tile)
+            grid.addView(tile, MetroGridLayout.MetroLayoutParams(pin.size.colSpan, pin.size.rowSpan))
+            return
+        }
+
+        // 一键习惯打卡动态磁贴（habit:<id>，单击 +1 涨水位 + 跨日连击天数）
+        if (pin.packageName.startsWith(PinnedTile.HABIT_PREFIX)) {
+            val hid = pin.packageName.removePrefix(PinnedTile.HABIT_PREFIX)
+            val rawData = habitTilesMap[hid] ?: return
+            val data = normalizeHabitForToday(rawData)
+            if (data != rawData) {
+                habitTilesMap[hid] = data
+                MetroConfig.saveHabitTiles(context, habitTilesMap)
+            }
+            val tileTitle = pin.customLabel?.takeIf { it.isNotBlank() } ?: data.title
+            val tileColor = pin.customColor ?: data.color
+            val habitView = MetroHabitTileView(context, data.copy(title = tileTitle), isSmall = pin.size == TileSize.SMALL)
+            habitTileViewsMap[hid] = habitView
+
+            val tile = MetroTileView(context, tileTitle, isLiveCard = true).apply {
+                setCustomFrontView(habitView)
+                setBackLiveContent(tileTitle, "连续打卡 ${data.streak} 天\n今日目标：${data.dailyTarget} ${data.unit}")
+                setWp7Mode(isActiveWp7OuterMode())
+                setWp8FlatMode(isActiveWp8OuterMode())
+                setForceOpaque(pin.forceOpaque)
+                applyStyle(config, tileColor)
+                setOnClickListener {
+                    if (selectedEditPkg != null) {
+                        if (selectedEditPkg == pin.packageName) clearEditSelection() else selectTileForEdit(pin.packageName)
+                    } else {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        incrementHabitTile(hid, this)
+                    }
+                }
+                setOnLongClickListener {
+                    selectTileForEdit(pin.packageName)
+                    notifyLongPressEnteredEdit()
+                    true
+                }
+                onCornerResizeClick = { cycleSelectedTileSize() }
+                onCornerUnpinClick = { unpinSelectedTile() }
+                onDragStartRequest = {
+                    startDragAndDrop(ClipData.newPlainText("tile", pin.packageName), DragShadowBuilder(this), pin.packageName, 0)
+                }
+            }
+            attachTileDropTarget(tile, pin.packageName, pin.group)
+            tileByPackage[pin.packageName] = tile
+            allRenderedTiles.add(tile)
+            liveTiles.add(tile)
+            grid.addView(tile, MetroGridLayout.MetroLayoutParams(pin.size.colSpan, pin.size.rowSpan))
+            return
+        }
+
         // 折叠屏一键分屏组合磁贴（pair:<id>，左右拼色双图标）
         if (pin.packageName.startsWith(PinnedTile.PAIR_PREFIX)) {
             val pid = pin.packageName.removePrefix(PinnedTile.PAIR_PREFIX)
@@ -4172,6 +4325,14 @@ class MetroHomeOverlay(
             val pid = pkg.removePrefix(PinnedTile.PAIR_PREFIX)
             return appPairsMap[pid]?.title ?: "分屏组合"
         }
+        if (pkg.startsWith(PinnedTile.PET_PREFIX)) {
+            val pid = pkg.removePrefix(PinnedTile.PET_PREFIX)
+            return petTilesMap[pid]?.name ?: "电子宠物"
+        }
+        if (pkg.startsWith(PinnedTile.HABIT_PREFIX)) {
+            val hid = pkg.removePrefix(PinnedTile.HABIT_PREFIX)
+            return habitTilesMap[hid]?.title ?: "习惯打卡"
+        }
         if (pkg.startsWith(PinnedTile.WIDGET_PREFIX)) {
             val wid = pkg.removePrefix(PinnedTile.WIDGET_PREFIX).toIntOrNull()
             return wid?.let { widgetLabelsMap[it] ?: widgetHostManager?.resolveWidgetLabel(it) } ?: "小组件"
@@ -4458,6 +4619,16 @@ class MetroHomeOverlay(
             val pid = pkg.removePrefix(PinnedTile.PAIR_PREFIX)
             appPairsMap.remove(pid)
             MetroConfig.saveAppPairs(context, appPairsMap)
+        } else if (pkg.startsWith(PinnedTile.PET_PREFIX)) {
+            val pid = pkg.removePrefix(PinnedTile.PET_PREFIX)
+            petTilesMap.remove(pid)
+            petTileViewsMap.remove(pid)?.setActive(false)
+            MetroConfig.savePetTiles(context, petTilesMap)
+        } else if (pkg.startsWith(PinnedTile.HABIT_PREFIX)) {
+            val hid = pkg.removePrefix(PinnedTile.HABIT_PREFIX)
+            habitTilesMap.remove(hid)
+            habitTileViewsMap.remove(hid)
+            MetroConfig.saveHabitTiles(context, habitTilesMap)
         } else if (pkg.startsWith(PinnedTile.WIDGET_PREFIX)) {
             val wid = pkg.removePrefix(PinnedTile.WIDGET_PREFIX).toIntOrNull()
             if (wid != null) {
@@ -4627,6 +4798,8 @@ class MetroHomeOverlay(
             MetroConfig.saveLastMusicPackage(context, state.packageName)
         }
         updateMediaViews()
+        flexClockOverlay?.updateMedia(state)
+        syncPetEnvironments()
     }
 
     fun updateCalendarEvents(events: List<CalendarEventItem>) {
@@ -4640,6 +4813,8 @@ class MetroHomeOverlay(
             ioExecutor.execute { MetroConfig.saveCachedWeather(context, data) }
         }
         updateWeatherViews()
+        flexClockOverlay?.updateWeather(data)
+        syncPetEnvironments()
     }
 
     fun updatePeople(items: List<PeopleAvatarItem>) {
@@ -4653,6 +4828,7 @@ class MetroHomeOverlay(
     fun updatePhotos(photos: List<ByteArray>) {
         currentPhotos = photos
         photosTileView?.updatePhotoBytes(photos)
+        flexClockOverlay?.updateSystemPhotos(photos)
     }
 
     fun updateNews(items: List<NewsItem>, feedId: String? = null) {
@@ -5062,42 +5238,242 @@ class MetroHomeOverlay(
     private fun showAddSpecialTileMenu() {
         clearEditSelection()
         val items = mutableListOf(
-            "🖼  新建「自定义相册」磁贴（多选照片 + 动效）",
+            "🌟  内置动态磁贴（实时进度·日历·天气·人脉·音乐等）",
+            "🖼  新建「自定义相册」磁贴（多选照片 + 6大动效）",
             "⏳  新建「倒数日 / 纪念日」磁贴（可多次添加）",
             "📝  新建「桌面便签 / 待办」磁贴（可多次添加）",
+            "💧  新建「习惯打卡」互动磁贴（喝水/运动/吃药/连击）",
+            "🐾  新建「电子宠物」动态磁贴（小猫/柴犬/幽灵/太空人）",
             "◫  新建「分屏双开组合」磁贴（折叠屏一键分屏）",
-            "🌟  内置动态磁贴（含实时进度·日历·天气·人脉·音乐等）",
-            "⚡  快捷功能磁贴（微信/支付宝 扫一扫·付款码·乘车码）",
-            "📰  管理「资讯」动态磁贴（预设 / 自定义 RSS）",
             "📁  新建「磁贴文件夹」 (Live Folder)",
-            "👤  固定「常用联系人」直拨磁贴"
+            "⚡  快捷功能磁贴（微信/支付宝 扫一扫·付款码·乘车码）",
+            "👤  固定「常用联系人」直拨磁贴",
+            "📰  管理「资讯」动态磁贴（预设 / 自定义 RSS）"
+        )
+        val actions = mutableListOf<() -> Unit>(
+            { promptBuiltinLiveTiles() },
+            { showCreateOrEditCustomAlbumDialog(existing = null) },
+            { showCreateOrEditCountdownDialog(existing = null) },
+            { showCreateNoteTileDialog() },
+            { showCreateHabitTileDialog() },
+            { showCreatePetTileDialog() },
+            { showCreateAppPairDialog() },
+            { promptCreateFolder(initialPkg = null) },
+            { promptQuickActionTiles() },
+            { promptPinContactTile() },
+            { promptAddCustomNewsTile() }
         )
         if (!isPreviewMode && widgetHostManager != null) {
             items.add("🧩  添加「第三方小组件」 (AppWidget)")
+            actions.add { promptPickAppWidget() }
         }
         if (!isPreviewMode) {
             items.add("📌  管理「桌面快捷方式」（微信小程序 / 网页）")
+            actions.add { promptManagePinnedShortcuts() }
+        }
+        items.add("🔒  私密隐身应用空间（隐藏 App / 打开私密空间）")
+        actions.add { showHiddenAppsVaultDialog() }
+        if (!isPreviewMode && flexClockOverlay != null) {
+            items.add("🕰  预览「90° 悬停防烧屏摆件」模式")
+            actions.add { flexClockOverlay?.showFlexMode() }
         }
         runCatching {
             AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("添加特色磁贴")
                 .setItems(items.toTypedArray()) { _, which ->
+                    actions.getOrNull(which)?.invoke()
+                }
+                .show()
+        }
+    }
+
+    private fun showCreatePetTileDialog() {
+        val kinds = PetKind.entries
+        val labels = kinds.map { it.label }.toTypedArray()
+        runCatching {
+            AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("选择 Metro 极简电子宠物")
+                .setItems(labels) { _, idx ->
+                    val kind = kinds[idx]
+                    val id = System.currentTimeMillis().toString()
+                    val color = when (kind) {
+                        PetKind.CAT -> Color.parseColor("#0072C6")
+                        PetKind.DOG -> Color.parseColor("#D97706")
+                        PetKind.GHOST -> Color.parseColor("#7C3AED")
+                        PetKind.ASTRO -> Color.parseColor("#0F766E")
+                    }
+                    petTilesMap[id] = PetTileData(id, kind.label, kind.id, color)
+                    MetroConfig.savePetTiles(context, petTilesMap)
+                    pinnedTiles.add(PinnedTile("${PinnedTile.PET_PREFIX}$id", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, color))
+                    persistCustomPins()
+                    populateTiles()
+                    Toast.makeText(context, "已领养「${kind.label}」，点它摸头会冒爱心哦", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+        }
+    }
+
+    private fun showCreateHabitTileDialog() {
+        val presets = arrayOf(
+            "💧 每日喝水（目标 8 杯）",
+            "🏃 每日运动（目标 1 次）",
+            "💊 按时服药/维生素（目标 1 次）",
+            "📖 每日阅读/背单词（目标 1 次）",
+            "✏️ 自定义习惯..."
+        )
+        runCatching {
+            AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("新建习惯打卡磁贴")
+                .setItems(presets) { _, which ->
                     when (which) {
-                        0 -> showCreateOrEditCustomAlbumDialog(existing = null)
-                        1 -> showCreateOrEditCountdownDialog(existing = null)
-                        2 -> showCreateNoteTileDialog()
-                        3 -> showCreateAppPairDialog()
-                        4 -> promptBuiltinLiveTiles()
-                        5 -> promptQuickActionTiles()
-                        6 -> promptAddCustomNewsTile()
-                        7 -> promptCreateFolder(initialPkg = null)
-                        8 -> promptPinContactTile()
-                        9 -> if (widgetHostManager != null) promptPickAppWidget() else promptManagePinnedShortcuts()
-                        10 -> promptManagePinnedShortcuts()
+                        0 -> createAndPinHabit("喝水", "杯", 8, Color.parseColor("#0284C7"))
+                        1 -> createAndPinHabit("运动打卡", "次", 1, Color.parseColor("#16A34A"))
+                        2 -> createAndPinHabit("按时服药", "次", 1, Color.parseColor("#DC2626"))
+                        3 -> createAndPinHabit("每日学习", "次", 1, Color.parseColor("#7C3AED"))
+                        else -> showCustomHabitInputDialog()
                     }
                 }
                 .show()
         }
+    }
+
+    private fun showCustomHabitInputDialog() {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (18 * density).toInt()
+            setPadding(pad, (10 * density).toInt(), pad, 0)
+        }
+        val titleEt = EditText(context).apply {
+            hint = "习惯名称（如：冥想、早睡）"
+            isSingleLine = true
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+        }
+        val targetEt = EditText(context).apply {
+            hint = "每日目标次数（如：1 或 8）"
+            setText("1")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+        }
+        box.addView(titleEt)
+        box.addView(targetEt)
+        runCatching {
+            AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("自定义习惯打卡")
+                .setView(box)
+                .setPositiveButton("创建") { _, _ ->
+                    val title = titleEt.text.toString().trim().ifBlank { "每日打卡" }
+                    val target = targetEt.text.toString().trim().toIntOrNull()?.coerceIn(1, 99) ?: 1
+                    createAndPinHabit(title, "次", target, Color.parseColor("#008A17"))
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
+
+    private fun createAndPinHabit(title: String, unit: String, target: Int, color: Int) {
+        val id = System.currentTimeMillis().toString()
+        val today = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        habitTilesMap[id] = HabitTileData(id, title, unit, target, 0, today, 0, color)
+        MetroConfig.saveHabitTiles(context, habitTilesMap)
+        pinnedTiles.add(PinnedTile("${PinnedTile.HABIT_PREFIX}$id", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, color))
+        persistCustomPins()
+        populateTiles()
+        Toast.makeText(context, "已创建「$title」打卡磁贴，点击磁贴即可 +1", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun normalizeHabitForToday(h: HabitTileData): HabitTileData {
+        val today = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        if (h.lastDate == today) return h
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val yesterday = SimpleDateFormat("yyyyMMdd", Locale.US).format(cal.time)
+        val keepStreak = h.lastDate == yesterday && h.todayCount >= h.dailyTarget
+        return h.copy(
+            todayCount = 0,
+            lastDate = today,
+            streak = if (keepStreak) h.streak else 0
+        )
+    }
+
+    private fun incrementHabitTile(hid: String, tileView: MetroTileView) {
+        val cur = habitTilesMap[hid] ?: return
+        val normalized = normalizeHabitForToday(cur)
+        val newCount = normalized.todayCount + 1
+        val justCompleted = normalized.todayCount < normalized.dailyTarget && newCount >= normalized.dailyTarget
+        val newStreak = if (justCompleted) normalized.streak + 1 else normalized.streak
+        val updated = normalized.copy(todayCount = newCount, streak = newStreak)
+        habitTilesMap[hid] = updated
+        MetroConfig.saveHabitTiles(context, habitTilesMap)
+        habitTileViewsMap[hid]?.bindData(updated, animate = true)
+        tileView.setBackLiveContent(updated.title, "连续打卡 ${updated.streak} 天\n今日已完成：${updated.todayCount}/${updated.dailyTarget} ${updated.unit}")
+        if (justCompleted) {
+            Toast.makeText(context, "🎉 「${updated.title}」今日目标已达成！已连续 ${updated.streak} 天", Toast.LENGTH_SHORT).show()
+            tileView.triggerLiveFlip()
+        }
+    }
+
+    private fun showHiddenAppsVaultDialog() {
+        val hiddenEntries = installedApps.filter { hiddenPackages.contains(it.packageName) }
+        val labels = mutableListOf<String>()
+        hiddenEntries.forEach { labels.add("🔒  ${it.label}（点击直接打开）") }
+        labels.add("⚙️  添加 / 取消隐藏应用...")
+        runCatching {
+            AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("私密隐身空间（共 ${hiddenEntries.size} 个应用）")
+                .setItems(labels.toTypedArray()) { _, which ->
+                    if (which < hiddenEntries.size) {
+                        launchPackage(hiddenEntries[which].packageName)
+                    } else {
+                        showManageHiddenAppsDialog()
+                    }
+                }
+                .setNegativeButton("关闭", null)
+                .show()
+        }
+    }
+
+    private fun showManageHiddenAppsDialog() {
+        val candidates = installedApps.filter { it.packageName != MetroConfig.MODULE_PACKAGE }
+        if (candidates.isEmpty()) return
+        val names = candidates.map { it.label }.toTypedArray()
+        val checked = BooleanArray(candidates.size) { hiddenPackages.contains(candidates[it].packageName) }
+        runCatching {
+            AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("选择要隐身的应用（在应用抽屉搜 /// 可随时呼出）")
+                .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                    checked[which] = isChecked
+                }
+                .setPositiveButton("保存") { _, _ ->
+                    hiddenPackages.clear()
+                    candidates.forEachIndexed { idx, entry ->
+                        if (checked[idx]) hiddenPackages.add(entry.packageName)
+                    }
+                    MetroConfig.saveHiddenPackages(context, hiddenPackages)
+                    // 从桌面自动移除刚被隐身的普通磁贴
+                    if (hiddenPackages.isNotEmpty()) {
+                        val removed = pinnedTiles.removeAll { hiddenPackages.contains(it.packageName) }
+                        if (removed) persistCustomPins()
+                    }
+                    drawerAdapter.applyFilter(searchQuery)
+                    populateTiles()
+                    Toast.makeText(context, "已隐藏 ${hiddenPackages.size} 个应用（在搜索框输入 /// 可呼出私密空间）", Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
+
+    private fun syncPetEnvironments() {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
+        val charging = bm?.isCharging ?: false
+        val wmo = currentWeather?.wmoCode ?: 0
+        val raining = wmo in 51..99
+        val playing = currentMediaState.isPlaying
+        petTileViewsMap.values.forEach { it.updateEnvironment(charging, level, raining, playing) }
+        flexClockOverlay?.updateBattery(level, charging)
     }
 
     private fun computeCountdownDays(targetYmd: String): Pair<Long, Boolean> {
@@ -5332,6 +5708,7 @@ class MetroHomeOverlay(
     fun onLiveActivityUpdated(state: LiveActivityState?) {
         currentLiveActivity = state
         refreshLiveActivityTileUi()
+        flexClockOverlay?.updateLiveActivity(state)
     }
 
     private fun refreshLiveActivityTileUi() {
@@ -7130,7 +7507,13 @@ class MetroHomeOverlay(
         weatherIconView?.setWeather(data.wmoCode, data.isDay)
         val desc = WeatherFetcher.wmoToDescription(data.wmoCode)
         weatherDescView?.text = "$desc · ${data.todayHigh}°/${data.todayLow}°"
-        weatherTile?.applyStyle(config, WeatherFetcher.wmoToMetroColor(data.wmoCode, data.isDay))
+        val weatherPin = pinnedTiles.firstOrNull { it.packageName == "${PinnedTile.LIVE_PREFIX}weather" }
+        val resolvedWeatherColor = when {
+            weatherPin?.customColor != null -> weatherPin.customColor
+            config.uniformSystemTileColor -> config.accentColor()
+            else -> WeatherFetcher.wmoToMetroColor(data.wmoCode, data.isDay)
+        }
+        weatherTile?.applyStyle(config, resolvedWeatherColor)
 
         val fcRow = weatherForecastRow ?: return
         fcRow.removeAllViews()
@@ -7385,6 +7768,7 @@ class MetroHomeOverlay(
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
         batteryTextView?.text = if (level >= 0) "$level%" else "--%"
+        syncPetEnvironments()
 
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
@@ -7658,6 +8042,8 @@ class MetroHomeOverlay(
         val flipTurnedOff = config.liveFlipEnabled && !newConfig.liveFlipEnabled
         val flipTurnedOn = !config.liveFlipEnabled && newConfig.liveFlipEnabled
         config = newConfig
+        flexClockOverlay?.setFeatureEnabled(config.flexDeskClockEnabled)
+        gyroRevealController?.setEnabled(config.gyroRevealEnabled)
         if (flipTurnedOff) {
             handler.removeCallbacks(flipRunnable)
             handler.removeCallbacks(peopleFlipRunnable)
@@ -7685,8 +8071,12 @@ class MetroHomeOverlay(
                 val fallback = palette[cursor++ % palette.size]
                 val color = when {
                     pin?.customColor != null -> pin.customColor
-                    tile === weatherTile -> currentWeather?.let { WeatherFetcher.wmoToMetroColor(it.wmoCode, it.isDay) }
-                        ?: (if (config.uniformSystemTileColor) config.accentColor() else liveSpec?.defaultColor ?: fallback)
+                    tile === weatherTile -> if (config.uniformSystemTileColor) {
+                        config.accentColor()
+                    } else {
+                        currentWeather?.let { WeatherFetcher.wmoToMetroColor(it.wmoCode, it.isDay) }
+                            ?: (liveSpec?.defaultColor ?: fallback)
+                    }
                     sysSpec != null -> when {
                         sysSpec.optionalQuickAction -> sysSpec.defaultColor
                         config.uniformSystemTileColor -> config.accentColor()
@@ -7716,6 +8106,9 @@ class MetroHomeOverlay(
         newsTileView?.setActive(active)
         customNewsViewsMap.values.forEach { it.setActive(active) }
         customAlbumViewsMap.values.forEach { it.setActive(active) }
+        petTileViewsMap.values.forEach { it.setActive(active) }
+        flexClockOverlay?.setDesktopActive(active)
+        gyroRevealController?.setActive(active)
         widgetHostManager?.setListening(active)
         if (!active) {
             photosTileView?.pauseAnimations()
@@ -7763,14 +8156,23 @@ class MetroHomeOverlay(
 
         fun setItems(items: List<AppEntry>) {
             allItems = items
-            rebuildRows(items)
+            rebuildRows(items.filter { !hiddenPackages.contains(it.packageName) })
         }
 
         fun applyFilter(query: String) {
+            if (query.trim() == "///") {
+                searchQuery = ""
+                handler.post {
+                    closeAppDrawer()
+                    showHiddenAppsVaultDialog()
+                }
+                return
+            }
+            val visibleAll = allItems.filter { !hiddenPackages.contains(it.packageName) }
             val base = if (drawerFilterPinnedOnly) {
-                allItems.filter { isAppPinnedOnStart(it.packageName) }
+                visibleAll.filter { isAppPinnedOnStart(it.packageName) }
             } else {
-                allItems
+                visibleAll
             }
             val filtered = if (query.isBlank()) {
                 base
