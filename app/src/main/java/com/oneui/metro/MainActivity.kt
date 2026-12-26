@@ -344,6 +344,28 @@ class MainActivity : Activity() {
             panel.addView(makeMetroSwitchRow("悬停摆件显示相册轮播（25秒静赏省电）", config.flexDeskShowAlbum) { checked ->
                 commitConfigChange(config.copy(flexDeskShowAlbum = checked), immediate = true)
             })
+            val batteryProtectRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, (6 * d).toInt(), 0, (10 * d).toInt())
+                isClickable = true
+                isFocusable = true
+                val t = TextView(this@MainActivity).apply {
+                    text = "🔋 悬停长插电护电池（前往三星 80% 电池保护）"
+                    setTextColor(Color.parseColor("#93C5FD"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                }
+                val arrow = TextView(this@MainActivity).apply {
+                    text = "设置 ›"
+                    setTextColor(Color.parseColor("#60A5FA"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(arrow)
+                setOnClickListener { openSamsungBatteryProtectSettings() }
+            }
+            panel.addView(batteryProtectRow)
         }
         panel.addView(makeMetroSwitchRow("磁贴微重力 3D 光泽与轻倾斜", config.gyroRevealEnabled) { checked ->
             commitConfigChange(config.copy(gyroRevealEnabled = checked), immediate = true)
@@ -1028,6 +1050,27 @@ class MainActivity : Activity() {
         if (previewOverlay.handleBackPress()) return
         @Suppress("DEPRECATION")
         super.onBackPressed()
+    }
+
+    private fun openSamsungBatteryProtectSettings() {
+        val candidates = listOf(
+            Intent().setClassName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.setting.ProtectBatteryActivity"),
+            Intent().setClassName("com.samsung.android.sm_cn", "com.samsung.android.sm.battery.ui.setting.ProtectBatteryActivity"),
+            Intent("com.samsung.android.sm.ACTION_BATTERY"),
+            Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in candidates) {
+            val ok = runCatching {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (ok) {
+                Toast.makeText(this, "建议开启「电池保护 → 最大（80%）」长插电更护电池", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
     }
 
     private fun hasHingeSensor(): Boolean = runCatching {
