@@ -337,12 +337,14 @@ class MainActivity : Activity() {
         panel.addView(makeMetroSwitchRow("双击桌面空白处息屏锁屏", config.doubleTapToSleep) { checked ->
             commitConfigChange(config.copy(doubleTapToSleep = checked), immediate = true)
         })
-        panel.addView(makeMetroSwitchRow("折叠屏 90° 悬停防烧屏摆件模式", config.flexDeskClockEnabled) { checked ->
-            commitConfigChange(config.copy(flexDeskClockEnabled = checked), immediate = true)
-        })
-        panel.addView(makeMetroSwitchRow("悬停摆件显示相册轮播（25秒静赏省电）", config.flexDeskShowAlbum) { checked ->
-            commitConfigChange(config.copy(flexDeskShowAlbum = checked), immediate = true)
-        })
+        if (hasHingeSensor()) {
+            panel.addView(makeMetroSwitchRow("折叠屏 90° 悬停防烧屏摆件模式", config.flexDeskClockEnabled) { checked ->
+                commitConfigChange(config.copy(flexDeskClockEnabled = checked), immediate = true)
+            })
+            panel.addView(makeMetroSwitchRow("悬停摆件显示相册轮播（25秒静赏省电）", config.flexDeskShowAlbum) { checked ->
+                commitConfigChange(config.copy(flexDeskShowAlbum = checked), immediate = true)
+            })
+        }
         panel.addView(makeMetroSwitchRow("磁贴微重力 3D 光泽与轻倾斜", config.gyroRevealEnabled) { checked ->
             commitConfigChange(config.copy(gyroRevealEnabled = checked), immediate = true)
         })
@@ -1027,6 +1029,13 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         super.onBackPressed()
     }
+
+    private fun hasHingeSensor(): Boolean = runCatching {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager ?: return@runCatching false
+        sm.getSensorList(android.hardware.Sensor.TYPE_HINGE_ANGLE).isNotEmpty() ||
+            sm.getDefaultSensor(android.hardware.Sensor.TYPE_HINGE_ANGLE, true) != null ||
+            sm.getDefaultSensor(65686) != null
+    }.getOrDefault(false)
 
     private fun isFoldableOrTabletDevice(): Boolean {
         val hasHinge = runCatching {

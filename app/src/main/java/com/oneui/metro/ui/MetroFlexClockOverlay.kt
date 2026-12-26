@@ -808,6 +808,8 @@ class MetroFlexClockOverlay(
 
     fun isFlexVisible(): Boolean = isShowingFlex
 
+    fun hasHardwareHinge(): Boolean = hingeSensor != null
+
     private fun refreshClockAndBurnInShift() {
         val now = Date()
         clockTv.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)

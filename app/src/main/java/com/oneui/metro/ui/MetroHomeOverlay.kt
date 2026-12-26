@@ -5276,7 +5276,7 @@ class MetroHomeOverlay(
         }
         items.add("🔒  私密隐身应用空间（隐藏 App / 打开私密空间）")
         actions.add { showHiddenAppsVaultDialog() }
-        if (!isPreviewMode && flexClockOverlay != null) {
+        if (!isPreviewMode && flexClockOverlay?.hasHardwareHinge() == true) {
             items.add("🕰  预览「90° 悬停防烧屏摆件」模式")
             actions.add { flexClockOverlay?.showFlexMode() }
         }
