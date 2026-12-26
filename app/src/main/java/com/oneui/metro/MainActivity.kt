@@ -45,6 +45,7 @@ import com.oneui.metro.model.ThemeStyle
 import com.oneui.metro.model.WeatherData
 import com.oneui.metro.service.PeopleCollector
 import com.oneui.metro.service.PhotosCollector
+import com.oneui.metro.service.UpdateChecker
 import com.oneui.metro.service.WeatherFetcher
 import com.oneui.metro.ui.MetroHomeOverlay
 import com.oneui.metro.ui.MetroParallaxBackdrop
@@ -65,6 +66,8 @@ class MainActivity : Activity() {
     private val bgPresetCards = mutableMapOf<BgPreset, FrameLayout>()
     private val accentSwatchViews = mutableListOf<View>()
     private var uniformColorToggle: MetroToggleSwitch? = null
+    private var checkUpdateBtn: TextView? = null
+    private var latestReleaseCache: UpdateChecker.ReleaseInfo? = null
     private var permSummaryLabel: TextView? = null
     private val permStatusBadges = linkedMapOf<String, TextView>()
     private val autoSaveHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -192,6 +195,9 @@ class MainActivity : Activity() {
         }
         MetroConfig.requestLiveSync(this)
         triggerInitialWeatherAndPeopleSync()
+        if (UpdateChecker.shouldRunSilentCheck(this)) {
+            checkForUpdates(manual = false)
+        }
     }
 
     override fun onResume() {
@@ -783,7 +789,87 @@ class MainActivity : Activity() {
             topMargin = (8 * d).toInt()
         })
 
+        val curVer = UpdateChecker.getCurrentVersionName(this)
+        val updBtn = makeSecondaryButton("🔄 检查更新（当前 v$curVer）") {
+            val cached = latestReleaseCache
+            if (cached != null && UpdateChecker.isNewerVersion(cached.versionName, curVer)) {
+                showUpdateAvailableDialog(cached, curVer)
+            } else {
+                checkForUpdates(manual = true)
+            }
+        }
+        checkUpdateBtn = updBtn
+        panel.addView(updBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (38 * d).toInt()).apply {
+            topMargin = (8 * d).toInt()
+        })
+
         return panel
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        val curVer = UpdateChecker.getCurrentVersionName(this)
+        if (manual) {
+            Toast.makeText(this, "正在检查新版本...", Toast.LENGTH_SHORT).show()
+            checkUpdateBtn?.text = "⏳ 正在检查更新..."
+        }
+        bgExecutor.execute {
+            val info = UpdateChecker.fetchLatestRelease()
+            UpdateChecker.markCheckedNow(this)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (info == null) {
+                    checkUpdateBtn?.text = "🔄 检查更新（当前 v$curVer）"
+                    if (manual) {
+                        Toast.makeText(this, "暂时无法连接 GitHub，请稍后重试或检查网络", Toast.LENGTH_LONG).show()
+                    }
+                    return@runOnUiThread
+                }
+                latestReleaseCache = info
+                if (UpdateChecker.isNewerVersion(info.versionName, curVer)) {
+                    checkUpdateBtn?.apply {
+                        text = "✨ 发现新版本 ${info.tagName} · 点击更新"
+                        setTextColor(Color.parseColor("#38BDF8"))
+                    }
+                    if (manual) {
+                        showUpdateAvailableDialog(info, curVer)
+                    }
+                } else {
+                    checkUpdateBtn?.text = "✓ 已是最新版本（v$curVer）"
+                    if (manual) {
+                        Toast.makeText(this, "当前 v$curVer 已是最新版本", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailableDialog(info: UpdateChecker.ReleaseInfo, curVer: String) {
+        val notes = info.releaseNotes.ifBlank { "前往发布页查看更新详情并下载安装包。" }
+            .take(1200)
+        runCatching {
+            AlertDialog.Builder(this)
+                .setTitle("发现新版本 ${info.tagName}（当前 v$curVer）")
+                .setMessage(notes)
+                .setPositiveButton("直接下载安装包") { _, _ ->
+                    val url = info.apkDownloadUrl ?: info.htmlUrl
+                    openBrowserUrl(url)
+                }
+                .setNeutralButton("前往 GitHub 发布页") { _, _ ->
+                    openBrowserUrl(info.htmlUrl)
+                }
+                .setNegativeButton("稍后再说", null)
+                .show()
+        }
+    }
+
+    private fun openBrowserUrl(url: String) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }.onFailure {
+            Toast.makeText(this, "无法打开链接：$url", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun makeSectionTitle(title: String): TextView {
