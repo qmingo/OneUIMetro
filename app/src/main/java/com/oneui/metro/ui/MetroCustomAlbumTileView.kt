@@ -74,11 +74,23 @@ class MetroCustomAlbumTileView(
     private var active: Boolean = false
     private var activeAnimator: ValueAnimator? = null
     private var kenBurnsAnimator: ValueAnimator? = null
+    private val visibleRect = android.graphics.Rect()
+    // 轻量内存缓存（最多缓存 8 张已解码 RGB_565 缩略图，避免每次轮播重复磁盘解码耗电）
+    private val bitmapCache = object : android.util.LruCache<String, Bitmap>(8) {}
+
+    private fun isVisibleOnScreen(): Boolean {
+        if (!isAttachedToWindow || !isShown) return false
+        return getGlobalVisibleRect(visibleRect) && visibleRect.width() > 0 && visibleRect.height() > 0
+    }
 
     private val switchRunnable = object : Runnable {
         override fun run() {
             if (!active || photoFiles.size < 2) return
-            advanceToNextPhoto()
+            if (isVisibleOnScreen()) {
+                advanceToNextPhoto()
+            } else {
+                kenBurnsAnimator?.cancel()
+            }
             handler.postDelayed(this, 4_600L)
         }
     }
@@ -123,15 +135,13 @@ class MetroCustomAlbumTileView(
         emptyHintView.visibility = View.GONE
         decodePhotoAsync(photoFiles[0]) { bmp ->
             if (bmp == null) return@decodePhotoAsync
-            val old = currentBitmap
             currentBitmap = bmp
             baseImageView.setImageBitmap(bmp)
             baseImageView.alpha = 1f
             baseImageView.scaleX = 1f
             baseImageView.scaleY = 1f
             baseImageView.translationX = 0f
-            if (old != null && old !== bmp && !old.isRecycled) old.recycle()
-            if (effect == AlbumEffect.KEN_BURNS || effect == AlbumEffect.RANDOM) {
+            if ((effect == AlbumEffect.KEN_BURNS || effect == AlbumEffect.RANDOM) && active && isVisibleOnScreen()) {
                 startKenBurnsDrift(baseImageView)
             }
         }
@@ -157,9 +167,10 @@ class MetroCustomAlbumTileView(
         setActive(false)
         activeAnimator?.cancel()
         kenBurnsAnimator?.cancel()
-        currentBitmap?.takeIf { !it.isRecycled }?.recycle()
+        baseImageView.setImageDrawable(null)
+        overlayImageView.setImageDrawable(null)
+        bitmapCache.evictAll()
         currentBitmap = null
-        pendingBitmap?.takeIf { !it.isRecycled }?.recycle()
         pendingBitmap = null
         super.onDetachedFromWindow()
     }
@@ -169,12 +180,10 @@ class MetroCustomAlbumTileView(
         val nextIdx = (currentIndex + 1) % photoFiles.size
         val nextFile = photoFiles[nextIdx]
         decodePhotoAsync(nextFile) { nextBmp ->
-            if (!active || nextBmp == null) {
-                nextBmp?.recycle()
+            if (!active || nextBmp == null || !isVisibleOnScreen()) {
                 return@decodePhotoAsync
             }
             currentIndex = nextIdx
-            pendingBitmap?.takeIf { !it.isRecycled && it !== currentBitmap }?.recycle()
             pendingBitmap = nextBmp
 
             val chosen = if (effect == AlbumEffect.RANDOM) {
@@ -336,10 +345,8 @@ class MetroCustomAlbumTileView(
     }
 
     private fun commitBitmap(nextBmp: Bitmap) {
-        val old = currentBitmap
         currentBitmap = nextBmp
         pendingBitmap = null
-        if (old != null && old !== nextBmp && !old.isRecycled) old.recycle()
     }
 
     private fun resetLayerTransforms() {
@@ -373,11 +380,19 @@ class MetroCustomAlbumTileView(
     }
 
     private fun decodePhotoAsync(file: File, onDone: (Bitmap?) -> Unit) {
+        val cacheKey = "${file.absolutePath}|${file.lastModified()}"
+        bitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { cached ->
+            onDone(cached)
+            return
+        }
         decodeExecutor.execute {
             val bmp = runCatching {
                 val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
                 BitmapFactory.decodeFile(file.absolutePath, opts)
             }.getOrNull()
+            if (bmp != null) {
+                bitmapCache.put(cacheKey, bmp)
+            }
             handler.post { onDone(bmp) }
         }
     }

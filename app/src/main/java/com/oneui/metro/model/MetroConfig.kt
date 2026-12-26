@@ -157,7 +157,7 @@ data class WeatherData(
                 )
             }
             return WeatherData(
-                city = b.getString("w_city", "天津"),
+                city = b.getString("w_city", "北京"),
                 tempC = b.getInt("w_temp", 0),
                 wmoCode = b.getInt("w_code", 0),
                 isDay = b.getBoolean("w_day", true),
@@ -359,9 +359,9 @@ data class MetroConfig(
     val doubleTapToSleep: Boolean = true,
     val autoTimeWallpaper: Boolean = false,
     val userName: String = "",
-    val weatherCity: String = "天津",
-    val weatherLat: Double = 39.13,
-    val weatherLon: Double = 117.20
+    val weatherCity: String = "北京",
+    val weatherLat: Double = 39.9042,
+    val weatherLon: Double = 116.4074
 ) {
     fun saveTo(prefs: SharedPreferences) {
         prefs.edit()
@@ -628,9 +628,9 @@ data class MetroConfig(
             doubleTapToSleep = prefs.getBoolean(KEY_DOUBLE_TAP_SLEEP, true),
             autoTimeWallpaper = prefs.getBoolean(KEY_AUTO_TIME_WP, false),
             userName = prefs.getString(KEY_USER_NAME, "") ?: "",
-            weatherCity = prefs.getString(KEY_WEATHER_CITY, "天津") ?: "天津",
-            weatherLat = prefs.getString(KEY_WEATHER_LAT, "39.13")?.toDoubleOrNull() ?: 39.13,
-            weatherLon = prefs.getString(KEY_WEATHER_LON, "117.20")?.toDoubleOrNull() ?: 117.20
+            weatherCity = prefs.getString(KEY_WEATHER_CITY, "北京") ?: "北京",
+            weatherLat = prefs.getString(KEY_WEATHER_LAT, "39.9042")?.toDoubleOrNull() ?: 39.9042,
+            weatherLon = prefs.getString(KEY_WEATHER_LON, "116.4074")?.toDoubleOrNull() ?: 116.4074
         )
 
         fun fromBundle(b: Bundle?): MetroConfig? {
@@ -656,9 +656,9 @@ data class MetroConfig(
                 doubleTapToSleep = b.getBoolean(KEY_DOUBLE_TAP_SLEEP, true),
                 autoTimeWallpaper = b.getBoolean(KEY_AUTO_TIME_WP, false),
                 userName = b.getString(KEY_USER_NAME, "") ?: "",
-                weatherCity = b.getString(KEY_WEATHER_CITY, "天津") ?: "天津",
-                weatherLat = b.getDouble(KEY_WEATHER_LAT, 39.13),
-                weatherLon = b.getDouble(KEY_WEATHER_LON, 117.20)
+                weatherCity = b.getString(KEY_WEATHER_CITY, "北京") ?: "北京",
+                weatherLat = b.getDouble(KEY_WEATHER_LAT, 39.9042),
+                weatherLon = b.getDouble(KEY_WEATHER_LON, 116.4074)
             )
         }
 

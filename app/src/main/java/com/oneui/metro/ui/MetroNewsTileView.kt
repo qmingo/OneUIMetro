@@ -60,10 +60,13 @@ class MetroNewsTileView(
     private var showingTextFace = false
     private var currentBitmap: Bitmap? = null
     private var activeState = true
+    private val visibleRect = android.graphics.Rect()
 
     private val cycleRunnable = object : Runnable {
         override fun run() {
-            if (activeState && items.isNotEmpty() && isAttachedToWindow) {
+            if (activeState && items.isNotEmpty() && isAttachedToWindow && isShown &&
+                getGlobalVisibleRect(visibleRect) && visibleRect.width() > 0 && visibleRect.height() > 0
+            ) {
                 advanceOfficialBingPeek()
             }
             if (activeState && isAttachedToWindow) {

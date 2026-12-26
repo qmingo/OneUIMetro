@@ -298,8 +298,35 @@ class MainActivity : Activity() {
         })
         panel.addView(makeMetroSwitchRow("天气自动获取当前位置", config.autoLocateWeather) { checked ->
             commitConfigChange(config.copy(autoLocateWeather = checked), immediate = true)
-            if (checked) triggerInitialWeatherAndPeopleSync()
+            triggerInitialWeatherAndPeopleSync()
         })
+        // 手动指定天气城市（关闭自动定位时生效，开启自动定位时亦作为可靠兜底）
+        val weatherCityRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, (8 * d).toInt(), 0, (8 * d).toInt())
+            isClickable = true
+            isFocusable = true
+        }
+        val weatherCityTitle = TextView(this).apply {
+            text = "天气默认城市（手动指定 / 定位兜底）"
+            setTextColor(Color.parseColor("#E6EDF7"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        }
+        val weatherCityValue = TextView(this).apply {
+            text = "${config.weatherCity} ›"
+            setTextColor(Color.parseColor("#60A5FA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        weatherCityRow.addView(weatherCityTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        weatherCityRow.addView(weatherCityValue)
+        weatherCityRow.setOnClickListener {
+            showWeatherCityDialog { newCity ->
+                weatherCityValue.text = "$newCity ›"
+            }
+        }
+        panel.addView(weatherCityRow)
         panel.addView(makeMetroSwitchRow("隐藏桌面底部导航小白条（沉浸模式）", config.hideNavBar) { checked ->
             commitConfigChange(config.copy(hideNavBar = checked), immediate = true)
             if (checked) {
@@ -818,6 +845,51 @@ class MainActivity : Activity() {
         row.addView(label)
         row.addView(seek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return Triple(row, label, seek)
+    }
+
+    private fun showWeatherCityDialog(onUpdated: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(config.weatherCity)
+            setSelection(text.length)
+            hint = "输入城市名（如：上海、深圳、成都）"
+            isSingleLine = true
+        }
+        val box = FrameLayout(this).apply {
+            val pad = (18 * resources.displayMetrics.density).toInt()
+            setPadding(pad, (10 * resources.displayMetrics.density).toInt(), pad, 0)
+            addView(input, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("设置天气城市")
+            .setMessage("关闭“自动获取当前位置”时将直接使用该城市；开启自动定位时，定位失败将回退到该城市。")
+            .setView(box)
+            .setPositiveButton("确定") { _, _ ->
+                val cityQuery = input.text.toString().trim()
+                if (cityQuery.isEmpty()) return@setPositiveButton
+                Toast.makeText(this, "正在解析「$cityQuery」...", Toast.LENGTH_SHORT).show()
+                bgExecutor.execute {
+                    val geo = WeatherFetcher.geocodeCity(cityQuery)
+                    runOnUiThread {
+                        if (geo == null) {
+                            Toast.makeText(this, "未找到「$cityQuery」，请检查网络或尝试完整城市名", Toast.LENGTH_SHORT).show()
+                            return@runOnUiThread
+                        }
+                        commitConfigChange(
+                            config.copy(
+                                weatherCity = geo.name,
+                                weatherLat = geo.lat,
+                                weatherLon = geo.lon
+                            ),
+                            immediate = true
+                        )
+                        onUpdated(geo.name)
+                        Toast.makeText(this, "已设置天气城市为「${geo.name}」", Toast.LENGTH_SHORT).show()
+                        triggerInitialWeatherAndPeopleSync()
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun triggerInitialWeatherAndPeopleSync() {

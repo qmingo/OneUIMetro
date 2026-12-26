@@ -90,6 +90,29 @@ class MetroNotificationService : NotificationListenerService() {
         return pm?.isInteractive ?: true
     }
 
+    private var liveActivityScanScheduled = false
+    private var lastLiveActivityScanMs = 0L
+    private val liveActivityScanRunnable = Runnable {
+        liveActivityScanScheduled = false
+        lastLiveActivityScanMs = System.currentTimeMillis()
+        scanAndBroadcastLiveActivity(force = false)
+    }
+
+    private fun scheduleLiveActivityScan() {
+        if (!isDeviceInteractive()) return
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastLiveActivityScanMs
+        if (elapsed >= 1_800L && !liveActivityScanScheduled) {
+            lastLiveActivityScanMs = now
+            scanAndBroadcastLiveActivity(force = false)
+            return
+        }
+        if (!liveActivityScanScheduled) {
+            liveActivityScanScheduled = true
+            handler.postDelayed(liveActivityScanRunnable, (1_800L - elapsed).coerceIn(300L, 1_800L))
+        }
+    }
+
     private val weatherPeriodicRunnable = object : Runnable {
         override fun run() {
             // 熄屏待机期间跳过定位与网络拉取，避免后台无效唤醒耗电；亮屏回桌面时会按需自动刷新
@@ -202,6 +225,8 @@ class MetroNotificationService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         handler.removeCallbacks(weatherPeriodicRunnable)
+        handler.removeCallbacks(liveActivityScanRunnable)
+        liveActivityScanScheduled = false
         runCatching { unregisterReceiver(commandReceiver) }
         runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         runCatching { activeController?.unregisterCallback(mediaCallback) }
@@ -214,7 +239,7 @@ class MetroNotificationService : NotificationListenerService() {
         if (pkg == "android" || pkg == "com.android.systemui") return
         pushPackageNotificationState(pkg)
         if (liveActivityPackageCategory.containsKey(pkg)) {
-            scanAndBroadcastLiveActivity(force = false)
+            scheduleLiveActivityScan()
         }
 
         // 仅采集社交/聊天白名单应用的发送者头像给 People 磁贴（节流防高频 I/O，熄屏不触发广播）
@@ -243,7 +268,7 @@ class MetroNotificationService : NotificationListenerService() {
         if (pkg == "android" || pkg == "com.android.systemui") return
         pushPackageNotificationState(pkg)
         if (liveActivityPackageCategory.containsKey(pkg)) {
-            scanAndBroadcastLiveActivity(force = false)
+            scheduleLiveActivityScan()
         }
     }
 

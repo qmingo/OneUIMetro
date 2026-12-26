@@ -662,7 +662,7 @@ class MetroHomeOverlay(
             if (selectedEditPkg == null) {
                 peopleMosaicView?.flipRandomCells()
             }
-            if (isActive && config.liveFlipEnabled) handler.postDelayed(this, 2_200L)
+            if (isActive && config.liveFlipEnabled) handler.postDelayed(this, 3_600L)
         }
     }
 
@@ -1993,14 +1993,15 @@ class MetroHomeOverlay(
     }
 
     private fun buildDefaultPins(entries: List<AppEntry>): List<PinnedTile> {
-        // 第 1 组「日常」（严格 4×8 满格：日历宽卡 + 电话/短信 + 人脉/相册 + 实时天气宽卡）
+        // 第 1 组「日常」（日历宽卡 + 电话/短信 + 人脉/相册 + 实时天气宽卡 + 实时进度动态磁贴）
         val dailyPins = listOf(
             PinnedTile("${PinnedTile.LIVE_PREFIX}calendar", TileSize.WIDE, PinnedTile.GROUP_DAILY, null),
             PinnedTile("${PinnedTile.SYS_PREFIX}phone", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, null),
             PinnedTile("${PinnedTile.SYS_PREFIX}sms", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, null),
             PinnedTile("${PinnedTile.LIVE_PREFIX}people", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, null),
             PinnedTile("${PinnedTile.LIVE_PREFIX}photos", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, null),
-            PinnedTile("${PinnedTile.LIVE_PREFIX}weather", TileSize.WIDE, PinnedTile.GROUP_DAILY, null)
+            PinnedTile("${PinnedTile.LIVE_PREFIX}weather", TileSize.WIDE, PinnedTile.GROUP_DAILY, null),
+            PinnedTile("${PinnedTile.LIVE_PREFIX}live_activity", TileSize.WIDE, PinnedTile.GROUP_DAILY, null)
         )
 
         // 第 2 组「探索与工具」（严格 4×8 满格：浏览器/相机 + 音乐专辑宽卡 + 资讯头条宽卡 + 商店与 4 枚 1×1 工具方阵）
