@@ -71,14 +71,6 @@ class MetroTileView(
 
     private var isFlipping = false
     private var isPressedTilt = false
-    private var gyroSheenActive = false
-    private var gyroSheenX = 0f
-    private var gyroSheenY = 0f
-    private val gyroSheenPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val gyroBorderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        style = android.graphics.Paint.Style.STROKE
-        strokeWidth = 1.2f * density
-    }
     private var isEditSelected = false
     private var wp7VisualMode = false
     private var wp8FlatMode = false
@@ -797,51 +789,6 @@ class MetroTileView(
             }
         }
         return super.onTouchEvent(event)
-    }
-
-    /** 更新微重力 3D 高光与视差微倾角（由 MetroGyroRevealController 驱动） */
-    fun setGyroReveal(nx: Float, ny: Float, enabled: Boolean) {
-        if (!enabled || isPressedTilt || isFlipping) {
-            if (gyroSheenActive) {
-                gyroSheenActive = false
-                if (!isPressedTilt && !isFlipping) {
-                    rotationX = 0f
-                    rotationY = 0f
-                    translationX = 0f
-                    translationY = 0f
-                }
-                invalidate()
-            }
-            return
-        }
-        gyroSheenActive = true
-        gyroSheenX = nx
-        gyroSheenY = ny
-        rotationY = nx * 5.2f
-        rotationX = -ny * 4.6f
-        translationX = nx * 2.6f * density
-        translationY = ny * 2.2f * density
-        invalidate()
-    }
-
-    override fun dispatchDraw(canvas: android.graphics.Canvas) {
-        super.dispatchDraw(canvas)
-        if (gyroSheenActive && width > 0 && height > 0) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val cx = w * (0.5f + gyroSheenX * 0.52f)
-            val cy = h * (0.5f + gyroSheenY * 0.52f)
-            val radius = maxOf(w, h) * 0.92f
-            gyroSheenPaint.shader = android.graphics.RadialGradient(
-                cx, cy, radius,
-                intArrayOf(Color.argb(78, 255, 255, 255), Color.argb(18, 255, 255, 255), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.48f, 1f),
-                android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, gyroSheenPaint)
-            gyroBorderPaint.color = Color.argb(86, 255, 255, 255)
-            canvas.drawRect(0.6f, 0.6f, w - 0.6f, h - 0.6f, gyroBorderPaint)
-        }
     }
 
     private fun applyTouchTilt(event: MotionEvent) {

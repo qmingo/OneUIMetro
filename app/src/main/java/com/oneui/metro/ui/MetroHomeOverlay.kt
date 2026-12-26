@@ -532,19 +532,6 @@ class MetroHomeOverlay(
     private val habitTileViewsMap = mutableMapOf<String, MetroHabitTileView>()
     private var hiddenPackages: MutableSet<String> = MetroConfig.loadHiddenPackages(context)
     private var flexClockOverlay: MetroFlexClockOverlay? = null
-    private val gyroVisibleRect = android.graphics.Rect()
-    private val gyroRevealController: MetroGyroRevealController? = if (!isPreviewMode) {
-        MetroGyroRevealController(context) { nx, ny ->
-            val enabled = config.gyroRevealEnabled && selectedEditPkg == null
-            allRenderedTiles.forEach { tile ->
-                if (!enabled) {
-                    tile.setGyroReveal(0f, 0f, false)
-                } else if (tile.isAttachedToWindow && tile.isShown && tile.getGlobalVisibleRect(gyroVisibleRect)) {
-                    tile.setGyroReveal(nx, ny, true)
-                }
-            }
-        }
-    } else null
     private var currentLiveActivity: LiveActivityState? = null
     private var liveActivityCatView: TextView? = null
     private var liveActivityTitleView: TextView? = null
@@ -1063,7 +1050,6 @@ class MetroHomeOverlay(
             flexClockOverlay = flex
             addView(flex, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        gyroRevealController?.setEnabled(config.gyroRevealEnabled)
     }
 
     private fun makeGap(dp: Int): View = View(context).apply {
@@ -8047,7 +8033,6 @@ class MetroHomeOverlay(
         config = newConfig
         flexClockOverlay?.setFeatureEnabled(config.flexDeskClockEnabled)
         flexClockOverlay?.setShowAlbumEnabled(config.flexDeskShowAlbum)
-        gyroRevealController?.setEnabled(config.gyroRevealEnabled)
         if (flipTurnedOff) {
             handler.removeCallbacks(flipRunnable)
             handler.removeCallbacks(peopleFlipRunnable)
@@ -8112,7 +8097,6 @@ class MetroHomeOverlay(
         customAlbumViewsMap.values.forEach { it.setActive(active) }
         petTileViewsMap.values.forEach { it.setActive(active) }
         flexClockOverlay?.setDesktopActive(active)
-        gyroRevealController?.setActive(active)
         widgetHostManager?.setListening(active)
         if (!active) {
             photosTileView?.pauseAnimations()

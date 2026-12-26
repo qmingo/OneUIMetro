@@ -344,11 +344,6 @@ class MainActivity : Activity() {
             panel.addView(makeMetroSwitchRow("悬停摆件显示相册轮播（25秒静赏省电）", config.flexDeskShowAlbum) { checked ->
                 commitConfigChange(config.copy(flexDeskShowAlbum = checked), immediate = true)
             })
-        }
-        panel.addView(makeMetroSwitchRow("磁贴微重力 3D 光泽与轻倾斜", config.gyroRevealEnabled) { checked ->
-            commitConfigChange(config.copy(gyroRevealEnabled = checked), immediate = true)
-        })
-        if (hasHingeSensor()) {
             val batteryProtectRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
