@@ -470,6 +470,7 @@ data class MetroConfig(
     val doubleTapToSleep: Boolean = true,
     val autoTimeWallpaper: Boolean = false,
     val flexDeskClockEnabled: Boolean = true,
+    val flexDeskShowAlbum: Boolean = true,
     val gyroRevealEnabled: Boolean = false,
     val userName: String = "",
     val weatherCity: String = "北京",
@@ -498,6 +499,7 @@ data class MetroConfig(
             .putBoolean(KEY_DOUBLE_TAP_SLEEP, doubleTapToSleep)
             .putBoolean(KEY_AUTO_TIME_WP, autoTimeWallpaper)
             .putBoolean(KEY_FLEX_DESK_CLOCK, flexDeskClockEnabled)
+            .putBoolean(KEY_FLEX_DESK_ALBUM, flexDeskShowAlbum)
             .putBoolean(KEY_GYRO_REVEAL, gyroRevealEnabled)
             .putString(KEY_USER_NAME, userName)
             .putString(KEY_WEATHER_CITY, weatherCity)
@@ -527,6 +529,7 @@ data class MetroConfig(
         putBoolean(KEY_DOUBLE_TAP_SLEEP, doubleTapToSleep)
         putBoolean(KEY_AUTO_TIME_WP, autoTimeWallpaper)
         putBoolean(KEY_FLEX_DESK_CLOCK, flexDeskClockEnabled)
+        putBoolean(KEY_FLEX_DESK_ALBUM, flexDeskShowAlbum)
         putBoolean(KEY_GYRO_REVEAL, gyroRevealEnabled)
         putString(KEY_USER_NAME, userName)
         putString(KEY_WEATHER_CITY, weatherCity)
@@ -685,6 +688,7 @@ data class MetroConfig(
         private const val KEY_DOUBLE_TAP_SLEEP = "double_tap_to_sleep"
         private const val KEY_AUTO_TIME_WP = "auto_time_wallpaper"
         private const val KEY_FLEX_DESK_CLOCK = "flex_desk_clock_enabled"
+        private const val KEY_FLEX_DESK_ALBUM = "flex_desk_show_album"
         private const val KEY_GYRO_REVEAL = "gyro_reveal_enabled"
         private const val KEY_KNOWN_SHORTCUTS = "known_pinned_shortcuts_v2"
         private const val KEY_USER_NAME = "user_name"
@@ -750,6 +754,7 @@ data class MetroConfig(
             doubleTapToSleep = prefs.getBoolean(KEY_DOUBLE_TAP_SLEEP, true),
             autoTimeWallpaper = prefs.getBoolean(KEY_AUTO_TIME_WP, false),
             flexDeskClockEnabled = prefs.getBoolean(KEY_FLEX_DESK_CLOCK, true),
+            flexDeskShowAlbum = prefs.getBoolean(KEY_FLEX_DESK_ALBUM, true),
             gyroRevealEnabled = prefs.getBoolean(KEY_GYRO_REVEAL, false),
             userName = prefs.getString(KEY_USER_NAME, "") ?: "",
             weatherCity = prefs.getString(KEY_WEATHER_CITY, "北京") ?: "北京",
@@ -780,6 +785,7 @@ data class MetroConfig(
                 doubleTapToSleep = b.getBoolean(KEY_DOUBLE_TAP_SLEEP, true),
                 autoTimeWallpaper = b.getBoolean(KEY_AUTO_TIME_WP, false),
                 flexDeskClockEnabled = b.getBoolean(KEY_FLEX_DESK_CLOCK, true),
+                flexDeskShowAlbum = b.getBoolean(KEY_FLEX_DESK_ALBUM, true),
                 gyroRevealEnabled = b.getBoolean(KEY_GYRO_REVEAL, false),
                 userName = b.getString(KEY_USER_NAME, "") ?: "",
                 weatherCity = b.getString(KEY_WEATHER_CITY, "北京") ?: "北京",

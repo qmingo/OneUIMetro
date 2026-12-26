@@ -67,6 +67,7 @@ class MetroFlexClockOverlay(
     }.getOrNull()
 
     private var featureEnabled = true
+    private var showAlbumEnabled = true
     private var desktopActive = false
     private var listenerRegistered = false
     private var isShowingFlex = false
@@ -118,7 +119,9 @@ class MetroFlexClockOverlay(
         context = context,
         title = "",
         effect = AlbumEffect.RANDOM,
-        hideTitle = true
+        hideTitle = true,
+        switchIntervalMs = 25_000L,
+        allowKenBurnsDrift = false
     ).apply {
         alpha = 0.84f
         visibility = View.GONE
@@ -316,9 +319,9 @@ class MetroFlexClockOverlay(
 
     private val photoCycleRunnable = object : Runnable {
         override fun run() {
-            if (!isShowingFlex) return
+            if (!isShowingFlex || !showAlbumEnabled) return
             showNextPhoto()
-            handler.postDelayed(this, 8_000L)
+            handler.postDelayed(this, 25_000L)
         }
     }
 
@@ -423,6 +426,14 @@ class MetroFlexClockOverlay(
         }
     }
 
+    fun setShowAlbumEnabled(enabled: Boolean) {
+        if (showAlbumEnabled == enabled) return
+        showAlbumEnabled = enabled
+        if (isShowingFlex) {
+            refreshTopShowcase()
+        }
+    }
+
     fun setDesktopActive(active: Boolean) {
         desktopActive = active
         if (!active) {
@@ -495,28 +506,30 @@ class MetroFlexClockOverlay(
     }
 
     private fun refreshTopShowcase() {
-        // 1. 左栏：加载自定义相册照片文件与特效（无自定义相册则自动用系统相册兜底）
-        val albums = MetroConfig.loadCustomAlbums(context)
+        // 1. 左栏：加载自定义相册照片文件与特效（若用户关闭悬停相册开关则直接隐藏省电）
         val files = mutableListOf<File>()
         var chosenEffect = AlbumEffect.RANDOM
-        albums.values.forEach { album ->
-            val dir = MetroConfig.getCustomAlbumDir(context, album.id)
-            val valid = album.imageFiles.map { fn -> File(dir, fn) }
-                .filter { f -> f.exists() && f.length() > 0L }
-            if (valid.isNotEmpty()) {
-                if (files.isEmpty()) chosenEffect = AlbumEffect.fromId(album.effectId)
-                files.addAll(valid)
+        if (showAlbumEnabled) {
+            val albums = MetroConfig.loadCustomAlbums(context)
+            albums.values.forEach { album ->
+                val dir = MetroConfig.getCustomAlbumDir(context, album.id)
+                val valid = album.imageFiles.map { fn -> File(dir, fn) }
+                    .filter { f -> f.exists() && f.length() > 0L }
+                if (valid.isNotEmpty()) {
+                    if (files.isEmpty()) chosenEffect = AlbumEffect.fromId(album.effectId)
+                    files.addAll(valid)
+                }
             }
         }
         customPhotoFiles = files
-        val hasPhotos = customPhotoFiles.isNotEmpty() || fallbackPhotoBytes.isNotEmpty()
+        val hasPhotos = showAlbumEnabled && (customPhotoFiles.isNotEmpty() || fallbackPhotoBytes.isNotEmpty())
         photoCard.visibility = if (hasPhotos) View.VISIBLE else View.GONE
-        if (customPhotoFiles.isNotEmpty()) {
+        if (showAlbumEnabled && customPhotoFiles.isNotEmpty()) {
             photoIv.visibility = View.GONE
             customAlbumView.visibility = View.VISIBLE
             customAlbumView.setPhotos(customPhotoFiles, chosenEffect)
             customAlbumView.setActive(isShowingFlex && desktopActive)
-        } else if (fallbackPhotoBytes.isNotEmpty()) {
+        } else if (showAlbumEnabled && fallbackPhotoBytes.isNotEmpty()) {
             customAlbumView.setActive(false)
             customAlbumView.visibility = View.GONE
             photoIv.visibility = View.VISIBLE
@@ -641,13 +654,13 @@ class MetroFlexClockOverlay(
 
     private fun schedulePhotosIfAvailable() {
         handler.removeCallbacks(photoCycleRunnable)
-        // 自定义相册由 MetroCustomAlbumTileView 自主按特效轮播，这里仅驱动系统相册兜底
-        if (customPhotoFiles.isNotEmpty()) return
+        // 自定义相册由 MetroCustomAlbumTileView 自主按 25 秒低功耗节拍轮播，这里仅驱动系统相册兜底
+        if (!showAlbumEnabled || customPhotoFiles.isNotEmpty()) return
         val total = fallbackPhotoBytes.size
         if (total == 0) return
         showNextPhoto()
         if (total >= 2) {
-            handler.postDelayed(photoCycleRunnable, 8_000L)
+            handler.postDelayed(photoCycleRunnable, 25_000L)
         }
     }
 

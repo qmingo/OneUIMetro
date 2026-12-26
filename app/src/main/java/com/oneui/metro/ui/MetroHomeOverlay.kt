@@ -1059,6 +1059,7 @@ class MetroHomeOverlay(
                 }
             )
             flex.setFeatureEnabled(config.flexDeskClockEnabled)
+            flex.setShowAlbumEnabled(config.flexDeskShowAlbum)
             flexClockOverlay = flex
             addView(flex, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
@@ -8045,6 +8046,7 @@ class MetroHomeOverlay(
         val flipTurnedOn = !config.liveFlipEnabled && newConfig.liveFlipEnabled
         config = newConfig
         flexClockOverlay?.setFeatureEnabled(config.flexDeskClockEnabled)
+        flexClockOverlay?.setShowAlbumEnabled(config.flexDeskShowAlbum)
         gyroRevealController?.setEnabled(config.gyroRevealEnabled)
         if (flipTurnedOff) {
             handler.removeCallbacks(flipRunnable)

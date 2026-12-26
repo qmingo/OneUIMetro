@@ -42,7 +42,9 @@ class MetroCustomAlbumTileView(
     context: Context,
     private val title: String,
     private val hideTitle: Boolean,
-    private var effect: AlbumEffect
+    private var effect: AlbumEffect,
+    private val switchIntervalMs: Long = 4_600L,
+    private val allowKenBurnsDrift: Boolean = true
 ) : FrameLayout(context) {
 
     companion object {
@@ -91,7 +93,7 @@ class MetroCustomAlbumTileView(
             } else {
                 kenBurnsAnimator?.cancel()
             }
-            handler.postDelayed(this, 4_600L)
+            handler.postDelayed(this, switchIntervalMs)
         }
     }
 
@@ -141,13 +143,13 @@ class MetroCustomAlbumTileView(
             baseImageView.scaleX = 1f
             baseImageView.scaleY = 1f
             baseImageView.translationX = 0f
-            if ((effect == AlbumEffect.KEN_BURNS || effect == AlbumEffect.RANDOM) && active && isVisibleOnScreen()) {
+            if (allowKenBurnsDrift && (effect == AlbumEffect.KEN_BURNS || effect == AlbumEffect.RANDOM) && active && isVisibleOnScreen()) {
                 startKenBurnsDrift(baseImageView)
             }
         }
         if (active && photoFiles.size >= 2) {
             handler.removeCallbacks(switchRunnable)
-            handler.postDelayed(switchRunnable, 4_200L)
+            handler.postDelayed(switchRunnable, switchIntervalMs)
         }
     }
 
@@ -159,7 +161,7 @@ class MetroCustomAlbumTileView(
             activeAnimator?.cancel()
             kenBurnsAnimator?.cancel()
         } else if (photoFiles.size >= 2) {
-            handler.postDelayed(switchRunnable, 4_200L)
+            handler.postDelayed(switchRunnable, switchIntervalMs)
         }
     }
 
@@ -337,7 +339,7 @@ class MetroCustomAlbumTileView(
                 overlayImageView.clearClip()
                 overlayImageView.setImageDrawable(null)
                 commitBitmap(nextBmp)
-                if (startKenBurns && active) {
+                if (allowKenBurnsDrift && startKenBurns && active) {
                     startKenBurnsDrift(baseImageView)
                 }
             }
