@@ -1854,7 +1854,9 @@ class MetroHomeOverlay(
         topHeaderBar?.let { if (isPointInsideView(rawX, rawY, it)) return true }
         bottomFooterBar?.let { if (isPointInsideView(rawX, rawY, it)) return true }
         for (anchor in groupAnchorViews.values) {
-            if (isPointInsideView(rawX, rawY, anchor)) return true
+            // 内屏横向分组模式中 groupAnchorViews 存的是整列容器 colView，仅其第 0 个子视图为分组标题栏，不能把整列空白误判为交互区
+            val targetHeader = if (anchor is ViewGroup && anchor.childCount > 0) anchor.getChildAt(0) else anchor
+            if (isPointInsideView(rawX, rawY, targetHeader)) return true
         }
         for (tile in allRenderedTiles) {
             if (isPointInsideView(rawX, rawY, tile)) return true
