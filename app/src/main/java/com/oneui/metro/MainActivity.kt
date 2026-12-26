@@ -404,7 +404,6 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     commitConfigChange(
                         config.copy(
-                            appearance = pack.appearance,
                             bgPreset = pack.bgPreset,
                             uniformSystemTileColor = pack.uniformSystemTileColor,
                             accentColorIndex = pack.accentColorIndex,
