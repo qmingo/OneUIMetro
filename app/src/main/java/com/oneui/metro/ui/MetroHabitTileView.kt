@@ -137,7 +137,10 @@ class MetroHabitTileView(
             val fillH = h * waterProgress
             val top = h - fillH
             canvas.drawRect(0f, top, w, h, waterPaint)
-            canvas.drawRect(0f, top, w, (top + 2f * density).coerceAtMost(h), waterLinePaint)
+            // 仅在未满格时绘制液面亮线；满格已完成时隐藏顶线，保证四边颜色均匀一致
+            if (waterProgress < 0.995f) {
+                canvas.drawRect(0f, top, w, (top + 2f * density).coerceAtMost(h), waterLinePaint)
+            }
         }
         super.onDraw(canvas)
     }
