@@ -799,7 +799,7 @@ class MetroTileView(
         return super.onTouchEvent(event)
     }
 
-    /** 更新微重力 3D 高光与极克制视差微倾角（由 MetroGyroRevealController 驱动） */
+    /** 更新微重力 3D 高光与视差微倾角（由 MetroGyroRevealController 驱动） */
     fun setGyroReveal(nx: Float, ny: Float, enabled: Boolean) {
         if (!enabled || isPressedTilt || isFlipping) {
             if (gyroSheenActive) {
@@ -807,6 +807,8 @@ class MetroTileView(
                 if (!isPressedTilt && !isFlipping) {
                     rotationX = 0f
                     rotationY = 0f
+                    translationX = 0f
+                    translationY = 0f
                 }
                 invalidate()
             }
@@ -815,8 +817,10 @@ class MetroTileView(
         gyroSheenActive = true
         gyroSheenX = nx
         gyroSheenY = ny
-        rotationY = nx * 1.6f
-        rotationX = -ny * 1.4f
+        rotationY = nx * 5.2f
+        rotationX = -ny * 4.6f
+        translationX = nx * 2.6f * density
+        translationY = ny * 2.2f * density
         invalidate()
     }
 
@@ -825,17 +829,17 @@ class MetroTileView(
         if (gyroSheenActive && width > 0 && height > 0) {
             val w = width.toFloat()
             val h = height.toFloat()
-            val cx = w * (0.5f + gyroSheenX * 0.45f)
-            val cy = h * (0.5f + gyroSheenY * 0.45f)
-            val radius = maxOf(w, h) * 0.95f
+            val cx = w * (0.5f + gyroSheenX * 0.52f)
+            val cy = h * (0.5f + gyroSheenY * 0.52f)
+            val radius = maxOf(w, h) * 0.92f
             gyroSheenPaint.shader = android.graphics.RadialGradient(
                 cx, cy, radius,
-                intArrayOf(Color.argb(34, 255, 255, 255), Color.TRANSPARENT),
-                floatArrayOf(0f, 1f),
+                intArrayOf(Color.argb(78, 255, 255, 255), Color.argb(18, 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.48f, 1f),
                 android.graphics.Shader.TileMode.CLAMP
             )
             canvas.drawRect(0f, 0f, w, h, gyroSheenPaint)
-            gyroBorderPaint.color = Color.argb(42, 255, 255, 255)
+            gyroBorderPaint.color = Color.argb(86, 255, 255, 255)
             canvas.drawRect(0.6f, 0.6f, w - 0.6f, h - 0.6f, gyroBorderPaint)
         }
     }

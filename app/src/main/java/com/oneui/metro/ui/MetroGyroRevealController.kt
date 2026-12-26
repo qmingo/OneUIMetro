@@ -76,19 +76,19 @@ class MetroGyroRevealController(
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (!enabled || !active || event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
-        val rawX = (event.values.getOrNull(0) ?: 0f) / 6.5f
-        val rawY = ((event.values.getOrNull(1) ?: 0f) - 4.5f) / 6.5f
+        val rawX = (event.values.getOrNull(0) ?: 0f) / 5.2f
+        val rawY = ((event.values.getOrNull(1) ?: 0f) - 4.5f) / 5.2f
         val targetX = (-rawX).coerceIn(-1f, 1f)
         val targetY = rawY.coerceIn(-1f, 1f)
 
         // 低通滤波防抖
-        smoothX += (targetX - smoothX) * 0.16f
-        smoothY += (targetY - smoothY) * 0.16f
+        smoothX += (targetX - smoothX) * 0.24f
+        smoothY += (targetY - smoothY) * 0.24f
 
-        // 限频（最高 ~20fps）+ 静止死区阈值过滤：手机平放或轻微手抖时 0 重绘，不影响三星 LTPO 降频省电
+        // 限频（~28fps）+ 静止死区阈值过滤：手机平放静止时 0 重绘，晃动时丝滑跟手
         val now = System.currentTimeMillis()
-        if (now - lastEmitTimeMs < 50L) return
-        if (abs(smoothX - lastEmittedX) < 0.06f && abs(smoothY - lastEmittedY) < 0.06f) return
+        if (now - lastEmitTimeMs < 35L) return
+        if (abs(smoothX - lastEmittedX) < 0.035f && abs(smoothY - lastEmittedY) < 0.035f) return
         lastEmitTimeMs = now
         lastEmittedX = smoothX
         lastEmittedY = smoothY

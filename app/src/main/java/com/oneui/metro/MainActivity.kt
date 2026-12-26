@@ -344,6 +344,11 @@ class MainActivity : Activity() {
             panel.addView(makeMetroSwitchRow("悬停摆件显示相册轮播（25秒静赏省电）", config.flexDeskShowAlbum) { checked ->
                 commitConfigChange(config.copy(flexDeskShowAlbum = checked), immediate = true)
             })
+        }
+        panel.addView(makeMetroSwitchRow("磁贴微重力 3D 光泽与轻倾斜", config.gyroRevealEnabled) { checked ->
+            commitConfigChange(config.copy(gyroRevealEnabled = checked), immediate = true)
+        })
+        if (hasHingeSensor()) {
             val batteryProtectRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -351,7 +356,7 @@ class MainActivity : Activity() {
                 isClickable = true
                 isFocusable = true
                 val t = TextView(this@MainActivity).apply {
-                    text = "🔋 悬停长插电护电池（前往三星 80% 电池保护）"
+                    text = "🔋 悬停长插电护电池（前往三星电池保护设置）"
                     setTextColor(Color.parseColor("#93C5FD"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 }
@@ -367,9 +372,6 @@ class MainActivity : Activity() {
             }
             panel.addView(batteryProtectRow)
         }
-        panel.addView(makeMetroSwitchRow("磁贴微重力 3D 光泽与轻倾斜", config.gyroRevealEnabled) { checked ->
-            commitConfigChange(config.copy(gyroRevealEnabled = checked), immediate = true)
-        })
 
         // 经典怀旧一键主题套装（Lumia / Zune / Surface / WP7）
         panel.addView(makeSectionTitle("Lumia / Zune 经典一键主题套装"))
