@@ -866,6 +866,28 @@ class MetroFlexClockOverlay(
             .start()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        reassertFlexStatusBarIfNeeded()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw || h != oldh) {
+            reassertFlexStatusBarIfNeeded()
+        }
+    }
+
+    private fun reassertFlexStatusBarIfNeeded() {
+        if (!isShowingFlex || !desktopActive) return
+        setStatusBarHidden(true)
+        handler.postDelayed({
+            if (isShowingFlex && desktopActive) {
+                setStatusBarHidden(true)
+            }
+        }, 220L)
+    }
+
     override fun onDetachedFromWindow() {
         setDesktopActive(false)
         currentPhotoBmp?.takeIf { !it.isRecycled }?.recycle()
