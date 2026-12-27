@@ -53,7 +53,8 @@ import java.util.concurrent.Executors
 class MetroFlexClockOverlay(
     context: Context,
     private val onMediaCommand: (String) -> Unit,
-    private val onHabitClicked: ((String) -> Unit)? = null
+    private val onHabitClicked: ((String) -> Unit)? = null,
+    private val onFlexVisibilityChanged: ((Boolean) -> Unit)? = null
 ) : FrameLayout(context), SensorEventListener {
 
     private val density = context.resources.displayMetrics.density
@@ -66,9 +67,10 @@ class MetroFlexClockOverlay(
             ?: sensorManager?.getDefaultSensor(65686) // 三星 Folding Angle Non-wakeup 兜底
     }.getOrNull()
 
-    private var featureEnabled = true
+    private var featureEnabled = false
     private var showAlbumEnabled = true
     private var desktopActive = false
+    private var isChargingNow = false
     private var listenerRegistered = false
     private var isShowingFlex = false
     private var manuallyDismissedInCurrentFold = false
@@ -448,9 +450,10 @@ class MetroFlexClockOverlay(
         } else if (featureEnabled) {
             registerHinge()
             if (isShowingFlex) {
-                keepScreenOn = true
+                keepScreenOn = isChargingNow
                 setStatusBarHidden(true)
-                if (customPhotoFiles.isNotEmpty()) customAlbumView.setActive(true)
+                onFlexVisibilityChanged?.invoke(true)
+                if (showAlbumEnabled && customPhotoFiles.isNotEmpty()) customAlbumView.setActive(true)
                 handler.removeCallbacks(minuteTickRunnable)
                 handler.post(minuteTickRunnable)
                 schedulePhotosIfAvailable()
@@ -501,8 +504,17 @@ class MetroFlexClockOverlay(
     }
 
     fun updateBattery(level: Int, charging: Boolean) {
+        isChargingNow = charging
         val state = if (charging) "⚡ 充电中" else "电池电量"
         batteryTv.text = "$state $level%"
+        if (isShowingFlex && desktopActive) {
+            keepScreenOn = charging
+            burnInHintTv.text = if (charging) {
+                "OLED 防烧屏像素位移已开启 · 充电常亮"
+            } else {
+                "OLED 防烧屏已开启 · 未充电将按系统自动息屏"
+            }
+        }
     }
 
     private fun refreshTopShowcase() {
@@ -777,8 +789,17 @@ class MetroFlexClockOverlay(
         if (isShowingFlex) return
         isShowingFlex = true
         visibility = View.VISIBLE
-        keepScreenOn = true
+        // 仅充电时常亮，不插电按系统时间自动息屏锁屏，兼顾桌搭与续航
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
+        isChargingNow = bm?.isCharging ?: isChargingNow
+        keepScreenOn = isChargingNow
+        burnInHintTv.text = if (isChargingNow) {
+            "OLED 防烧屏像素位移已开启 · 充电常亮"
+        } else {
+            "OLED 防烧屏已开启 · 未充电将按系统自动息屏"
+        }
         setStatusBarHidden(true)
+        onFlexVisibilityChanged?.invoke(true)
         refreshClockAndBurnInShift()
         refreshTopShowcase()
         animate().cancel()
@@ -793,6 +814,7 @@ class MetroFlexClockOverlay(
         keepScreenOn = false
         customAlbumView.setActive(false)
         setStatusBarHidden(false)
+        onFlexVisibilityChanged?.invoke(false)
         handler.removeCallbacks(minuteTickRunnable)
         handler.removeCallbacks(photoCycleRunnable)
         animate().cancel()

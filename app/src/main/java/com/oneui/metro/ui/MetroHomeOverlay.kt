@@ -1043,6 +1043,9 @@ class MetroHomeOverlay(
                             MetroConfig.saveHabitTiles(context, habitTilesMap)
                         }
                     }
+                },
+                onFlexVisibilityChanged = { visible ->
+                    suspendDesktopForFlex(visible)
                 }
             )
             flex.setFeatureEnabled(config.flexDeskClockEnabled)
@@ -8084,6 +8087,40 @@ class MetroHomeOverlay(
         requestLayout()
     }
 
+    /** 进入 90° 悬停模式时彻底冻结底层桌面全部动画、定时器与小组件监听，避免被遮挡的底层继续 120Hz 空转耗电 */
+    private fun suspendDesktopForFlex(suspend: Boolean) {
+        if (suspend) {
+            handler.removeCallbacks(flipRunnable)
+            handler.removeCallbacks(peopleFlipRunnable)
+            handler.removeCallbacks(photosAdvanceRunnable)
+            newsTileView?.setActive(false)
+            customNewsViewsMap.values.forEach { it.setActive(false) }
+            customAlbumViewsMap.values.forEach { it.setActive(false) }
+            petTileViewsMap.values.forEach { it.setActive(false) }
+            widgetHostManager?.setListening(false)
+            photosTileView?.pauseAnimations()
+            allRenderedTiles.forEach { it.cancelAllAnimations() }
+            rootCol.visibility = View.INVISIBLE
+        } else {
+            rootCol.visibility = View.VISIBLE
+            if (isActive) {
+                newsTileView?.setActive(true)
+                customNewsViewsMap.values.forEach { it.setActive(true) }
+                customAlbumViewsMap.values.forEach { it.setActive(true) }
+                petTileViewsMap.values.forEach { it.setActive(true) }
+                widgetHostManager?.setListening(true)
+                if (config.liveFlipEnabled) {
+                    handler.removeCallbacks(flipRunnable)
+                    handler.removeCallbacks(peopleFlipRunnable)
+                    handler.removeCallbacks(photosAdvanceRunnable)
+                    handler.postDelayed(flipRunnable, 3_200L)
+                    handler.postDelayed(peopleFlipRunnable, 1_800L)
+                    handler.postDelayed(photosAdvanceRunnable, 4_500L)
+                }
+            }
+        }
+    }
+
     fun setActive(active: Boolean) {
         if (isActive == active) return
         isActive = active
@@ -8104,7 +8141,9 @@ class MetroHomeOverlay(
         } else {
             syncPinnedShortcutsFromSystem(autoAddNew = true)
             handler.post(clockRunnable)
-            if (config.liveFlipEnabled) {
+            if (flexClockOverlay?.isFlexVisible() == true) {
+                suspendDesktopForFlex(true)
+            } else if (config.liveFlipEnabled) {
                 handler.postDelayed(flipRunnable, 3_200L)
                 handler.postDelayed(peopleFlipRunnable, 1_800L)
                 handler.postDelayed(photosAdvanceRunnable, 4_500L)
