@@ -407,6 +407,16 @@ class XposedEntry : IXposedHookLoadPackage {
                     }
                     MetroConfig.ACTION_RESET_CB -> CircuitBreaker.reset(activity)
                     MetroConfig.ACTION_RESET_PINS -> overlay.resetPinsToDefault()
+                    MetroConfig.ACTION_RESTART_LAUNCHER -> {
+                        runCatching {
+                            activity.sendBroadcast(
+                                Intent(MetroConfig.ACTION_RESTART_LAUNCHER_ACK).setPackage(MetroConfig.MODULE_PACKAGE)
+                            )
+                        }
+                        decor.postDelayed({
+                            android.os.Process.killProcess(android.os.Process.myPid())
+                        }, 150L)
+                    }
                     MetroConfig.ACTION_LIVE_NOTIFICATION -> {
                         val pkg = intent.getStringExtra(MetroConfig.EXTRA_PKG) ?: return
                         val removed = intent.getBooleanExtra(MetroConfig.EXTRA_REMOVED, false)
@@ -583,6 +593,7 @@ class XposedEntry : IXposedHookLoadPackage {
             addAction(MetroConfig.ACTION_RELOAD_CONFIG)
             addAction(MetroConfig.ACTION_RESET_CB)
             addAction(MetroConfig.ACTION_RESET_PINS)
+            addAction(MetroConfig.ACTION_RESTART_LAUNCHER)
             addAction(MetroConfig.ACTION_LIVE_NOTIFICATION)
             addAction(MetroConfig.ACTION_MEDIA_UPDATE)
             addAction(MetroConfig.ACTION_WEATHER_UPDATE)

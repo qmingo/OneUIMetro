@@ -68,6 +68,8 @@ class MainActivity : Activity() {
     private var uniformColorToggle: MetroToggleSwitch? = null
     private var checkUpdateBtn: TextView? = null
     private var latestReleaseCache: UpdateChecker.ReleaseInfo? = null
+    @Volatile
+    private var restartAckReceived = false
     private var permSummaryLabel: TextView? = null
     private val permStatusBadges = linkedMapOf<String, TextView>()
     private val autoSaveHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -114,6 +116,9 @@ class MainActivity : Activity() {
                         albumArtBytes = intent.getByteArrayExtra(MetroConfig.EXTRA_ALBUM_ART)
                     )
                     previewOverlay.updateMediaState(state)
+                }
+                MetroConfig.ACTION_RESTART_LAUNCHER_ACK -> {
+                    restartAckReceived = true
                 }
                 MetroConfig.ACTION_WEATHER_UPDATE -> {
                     WeatherData.fromBundle(intent.extras)?.let { previewOverlay.updateWeather(it) }
@@ -183,6 +188,7 @@ class MainActivity : Activity() {
             addAction(MetroConfig.ACTION_LIVE_NOTIFICATION)
             addAction(MetroConfig.ACTION_MEDIA_UPDATE)
             addAction(MetroConfig.ACTION_WEATHER_UPDATE)
+            addAction(MetroConfig.ACTION_RESTART_LAUNCHER_ACK)
             addAction(MetroConfig.ACTION_PEOPLE_UPDATE)
             addAction(MetroConfig.ACTION_PHOTOS_UPDATE)
             addAction(MetroConfig.ACTION_WALLPAPER_UPDATE)
@@ -790,7 +796,11 @@ class MainActivity : Activity() {
         })
 
         val curVer = UpdateChecker.getCurrentVersionName(this)
-        val updBtn = makeSecondaryButton("🔄 检查更新（当前 v$curVer）") {
+        val actionRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val restartBtn = makeSecondaryButton("🔄 重启主屏幕") {
+            restartOneUiLauncher()
+        }
+        val updBtn = makeSecondaryButton("检查更新 (v$curVer)") {
             val cached = latestReleaseCache
             if (cached != null && UpdateChecker.isNewerVersion(cached.versionName, curVer)) {
                 showUpdateAvailableDialog(cached, curVer)
@@ -799,11 +809,43 @@ class MainActivity : Activity() {
             }
         }
         checkUpdateBtn = updBtn
-        panel.addView(updBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (38 * d).toInt()).apply {
+        actionRow2.addView(restartBtn, LinearLayout.LayoutParams(0, (38 * d).toInt(), 1f))
+        actionRow2.addView(updBtn, LinearLayout.LayoutParams(0, (38 * d).toInt(), 1f).apply { marginStart = (8 * d).toInt() })
+        panel.addView(actionRow2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = (8 * d).toInt()
         })
 
         return panel
+    }
+
+    /** 三级渐进式重启 One UI 主屏幕：免 Root 广播自重启 -> Root 强停兜底 -> 跳转应用信息页手动强停 */
+    private fun restartOneUiLauncher() {
+        restartAckReceived = false
+        MetroConfig.broadcastRestartLauncher(this)
+        Toast.makeText(this, "正在重启 One UI 主屏幕...", Toast.LENGTH_SHORT).show()
+        autoSaveHandler.postDelayed({
+            if (restartAckReceived || isFinishing || isDestroyed) return@postDelayed
+            bgExecutor.execute {
+                val rootOk = runCatching {
+                    val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", "am force-stop ${MetroConfig.TARGET_LAUNCHER}"))
+                    proc.waitFor() == 0
+                }.getOrDefault(false)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (rootOk) {
+                        Toast.makeText(this, "已通过 Root 重启 One UI 主屏幕", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "请点击「强行停止」重启 One UI 主屏幕使更新生效", Toast.LENGTH_LONG).show()
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = android.net.Uri.parse("package:${MetroConfig.TARGET_LAUNCHER}")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            })
+                        }
+                    }
+                }
+            }
+        }, 380L)
     }
 
     private fun checkForUpdates(manual: Boolean) {

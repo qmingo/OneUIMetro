@@ -61,11 +61,16 @@ class MetroFlexClockOverlay(
     private val handler = Handler(Looper.getMainLooper())
     private val decodeExecutor = Executors.newSingleThreadExecutor()
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-    private val hingeSensor: Sensor? = runCatching {
-        sensorManager?.getSensorList(Sensor.TYPE_HINGE_ANGLE)?.firstOrNull()
-            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE, true)
-            ?: sensorManager?.getDefaultSensor(65686) // 三星 Folding Angle Non-wakeup 兜底
-    }.getOrNull()
+    private val hingeCandidates: List<Sensor> = runCatching {
+        val list = linkedSetOf<Sensor>()
+        sensorManager?.getSensorList(Sensor.TYPE_HINGE_ANGLE)?.let { list.addAll(it) }
+        sensorManager?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE, true)?.let { list.add(it) }
+        sensorManager?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE, false)?.let { list.add(it) }
+        sensorManager?.getDefaultSensor(65686)?.let { list.add(it) } // 三星 Folding Angle Non-wakeup 双保险兜底
+        sensorManager?.getSensorList(65686)?.let { list.addAll(it) }
+        list.toList()
+    }.getOrDefault(emptyList())
+    private var activeHingeSensor: Sensor? = null
 
     private var featureEnabled = false
     private var showAlbumEnabled = true
@@ -726,16 +731,23 @@ class MetroFlexClockOverlay(
     }
 
     private fun registerHinge() {
-        if (listenerRegistered || hingeSensor == null) return
-        runCatching {
-            sensorManager?.registerListener(this, hingeSensor, SensorManager.SENSOR_DELAY_NORMAL)
-            listenerRegistered = true
+        if (listenerRegistered || hingeCandidates.isEmpty()) return
+        for (sensor in hingeCandidates) {
+            val ok = runCatching {
+                sensorManager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL) == true
+            }.getOrDefault(false)
+            if (ok) {
+                activeHingeSensor = sensor
+                listenerRegistered = true
+                return
+            }
         }
     }
 
     private fun unregisterHinge() {
         if (!listenerRegistered) return
         runCatching { sensorManager?.unregisterListener(this) }
+        activeHingeSensor = null
         listenerRegistered = false
     }
 
@@ -830,7 +842,7 @@ class MetroFlexClockOverlay(
 
     fun isFlexVisible(): Boolean = isShowingFlex
 
-    fun hasHardwareHinge(): Boolean = hingeSensor != null
+    fun hasHardwareHinge(): Boolean = hingeCandidates.isNotEmpty()
 
     private fun refreshClockAndBurnInShift() {
         val now = Date()

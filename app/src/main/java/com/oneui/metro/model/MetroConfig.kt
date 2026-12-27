@@ -608,6 +608,8 @@ data class MetroConfig(
         const val ACTION_RELOAD_CONFIG = "com.oneui.metro.ACTION_RELOAD_CONFIG"
         const val ACTION_RESET_CB = "com.oneui.metro.ACTION_RESET_CB"
         const val ACTION_RESET_PINS = "com.oneui.metro.ACTION_RESET_PINS"
+        const val ACTION_RESTART_LAUNCHER = "com.oneui.metro.ACTION_RESTART_LAUNCHER"
+        const val ACTION_RESTART_LAUNCHER_ACK = "com.oneui.metro.ACTION_RESTART_LAUNCHER_ACK"
         const val ACTION_LIVE_NOTIFICATION = "com.oneui.metro.ACTION_LIVE_NOTIFICATION"
         const val ACTION_MEDIA_UPDATE = "com.oneui.metro.ACTION_MEDIA_UPDATE"
         const val ACTION_MEDIA_CONTROL = "com.oneui.metro.ACTION_MEDIA_CONTROL"
@@ -869,6 +871,10 @@ data class MetroConfig(
 
         fun broadcastResetCircuitBreaker(context: Context) {
             context.sendBroadcast(Intent(ACTION_RESET_CB).setPackage(TARGET_LAUNCHER))
+        }
+
+        fun broadcastRestartLauncher(context: Context) {
+            context.sendBroadcast(Intent(ACTION_RESTART_LAUNCHER).setPackage(TARGET_LAUNCHER))
         }
 
         fun broadcastResetPins(context: Context) {
