@@ -276,27 +276,29 @@ class MetroNotificationService : NotificationListenerService() {
         if (!force && !isDeviceInteractive()) return
         val activeList = runCatching { activeNotifications }.getOrNull().orEmpty()
         var best: com.oneui.metro.model.LiveActivityState? = null
-        var bestPostTime = 0L
+        var bestScore = -1L
         for (sbn in activeList) {
             val pkg = sbn.packageName ?: continue
             val cat = liveActivityPackageCategory[pkg] ?: continue
-            val extras = sbn.notification?.extras ?: continue
-            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-            val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-            val merged = "$title $text"
+            val notif = sbn.notification ?: continue
+            val (title, detail) = extractRichNotificationText(notif, cat)
+            val merged = "$title $detail".trim()
             if (merged.isBlank()) continue
-            val isOngoing = (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+            val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
             val hitKeyword = liveActivityKeywords.any { merged.contains(it) }
             if (!isOngoing && !hitKeyword) continue
-            if (sbn.postTime >= bestPostTime) {
-                bestPostTime = sbn.postTime
+
+            // 信息丰富度打分：避免“高德地图 · 导航中”这类保活壳通知盖过真正含路线/距离/时间的通知
+            val isGeneric = isGenericLivePlaceholder(title) && isGenericLivePlaceholder(detail)
+            val richnessBonus = if (isGeneric) 0L else 10_000_000_000L + (merged.length.coerceAtMost(120) * 1000L)
+            val score = richnessBonus + (sbn.postTime / 1000L)
+            if (score > bestScore) {
+                bestScore = score
                 best = com.oneui.metro.model.LiveActivityState(
                     packageName = pkg,
                     category = cat,
                     title = title.ifBlank { cat },
-                    detail = text.ifBlank { title },
+                    detail = detail.ifBlank { title },
                     updatedAt = sbn.postTime
                 )
             }
@@ -305,6 +307,133 @@ class MetroNotificationService : NotificationListenerService() {
         if (!force && sig == lastLiveActivitySig) return
         lastLiveActivitySig = sig
         MetroConfig.broadcastLiveActivity(this, best)
+    }
+
+    private fun isGenericLivePlaceholder(s: String): Boolean {
+        val t = s.trim()
+        if (t.isEmpty()) return true
+        return t == "导航中" || t == "正在导航" || t == "高德地图" || t == "百度地图" ||
+            t == "腾讯地图" || t == "后台运行中" || t == "正在后台运行" ||
+            t == "点击返回" || t == "点击返回导航" || t == "退出" || t == "退出导航" ||
+            t == "结束导航" || t == "停止导航" || t == "静音" || t == "播报"
+    }
+
+    /**
+     * 深度提取通知真实文案（兼容高德/百度/美团/滴滴自定义 RemoteViews 通知与标准/实况 Extras）：
+     * 1. 读取标准 EXTRA_TITLE / EXTRA_BIG_TEXT / EXTRA_TEXT / EXTRA_SUB_TEXT / EXTRA_TEXT_LINES / tickerText；
+     * 2. 反射提取 bigContentView / contentView 自定义 RemoteViews 中的全部 setText 文本（无需加载对方布局资源，跨进程零崩溃）；
+     * 3. 过滤“高德地图/导航中/退出导航”等壳文案，优先把真实转向、距离、路名与剩余时间放入 title 与 detail。
+     */
+    private fun extractRichNotificationText(notif: Notification, fallbackCat: String): Pair<String, String> {
+        val extras = notif.extras
+        val rawTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val rawBig = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val rawText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val rawSub = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val rawInfo = extras?.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim().orEmpty()
+        val rawCritical = extras?.getCharSequence("android.shortCriticalText")?.toString()?.trim().orEmpty()
+        val rawTicker = notif.tickerText?.toString()?.trim().orEmpty()
+        val rawLines = extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            .orEmpty()
+
+        // 提取自定义 RemoteViews 里的真实文本（高德/百度导航的转向、距离、路名、剩余时间通常都在这里）
+        val rvTexts = linkedSetOf<String>()
+        @Suppress("DEPRECATION")
+        notif.bigContentView?.let { collectTextsFromRemoteViews(it, rvTexts, depth = 0) }
+        @Suppress("DEPRECATION")
+        notif.contentView?.let { collectTextsFromRemoteViews(it, rvTexts, depth = 0) }
+
+        val usefulRv = rvTexts
+            .map { it.replace(Regex("\\s+"), " ").trim() }
+            .filter { it.isNotEmpty() && !isGenericLivePlaceholder(it) }
+            .distinct()
+
+        if (usefulRv.isNotEmpty()) {
+            val primary = usefulRv.first()
+            val rest = usefulRv.drop(1).take(3).joinToString(" · ")
+            val detail = rest.ifBlank {
+                listOf(rawBig, rawText, rawSub, rawCritical)
+                    .firstOrNull { it.isNotBlank() && it != primary && !isGenericLivePlaceholder(it) }
+                    .orEmpty()
+            }
+            return primary to detail.ifBlank { primary }
+        }
+
+        // 无自定义 RemoteViews 时，聚合标准与实况 Extras 字段
+        val candidates = linkedSetOf<String>()
+        if (rawTitle.isNotBlank()) candidates.add(rawTitle)
+        if (rawCritical.isNotBlank()) candidates.add(rawCritical)
+        if (rawBig.isNotBlank()) candidates.add(rawBig)
+        if (rawText.isNotBlank()) candidates.add(rawText)
+        candidates.addAll(rawLines)
+        if (rawSub.isNotBlank()) candidates.add(rawSub)
+        if (rawInfo.isNotBlank()) candidates.add(rawInfo)
+        if (rawTicker.isNotBlank()) candidates.add(rawTicker)
+
+        val useful = candidates.filter { !isGenericLivePlaceholder(it) }
+        return when {
+            useful.size >= 2 -> useful[0] to useful.drop(1).take(2).joinToString(" · ")
+            useful.size == 1 -> useful[0] to (candidates.firstOrNull { it != useful[0] } ?: useful[0])
+            else -> rawTitle.ifBlank { fallbackCat } to rawBig.ifBlank { rawText }.ifBlank { rawTitle }
+        }
+    }
+
+    /** 通过反射无侵入读取 RemoteViews 内部所有 setText 动作的文本值（兼容嵌套与多尺寸 RemoteViews） */
+    private fun collectTextsFromRemoteViews(rv: Any, out: MutableSet<String>, depth: Int) {
+        if (depth > 4 || out.size >= 12) return
+        runCatching {
+            val clazz = rv.javaClass
+            // 1. 递归检查多尺寸/横竖屏子 RemoteViews（Android 12+）
+            for (fieldName in arrayOf("mLandscape", "mPortrait")) {
+                val sub = findFieldValue(clazz, rv, fieldName)
+                if (sub != null && sub !== rv) {
+                    collectTextsFromRemoteViews(sub, out, depth + 1)
+                }
+            }
+            val sized = findFieldValue(clazz, rv, "mSizedRemoteViews") as? Collection<*>
+            sized?.forEach { sub ->
+                if (sub != null && sub !== rv) {
+                    collectTextsFromRemoteViews(sub, out, depth + 1)
+                }
+            }
+
+            // 2. 遍历 mActions 中的 setText 反射动作与嵌套子视图动作
+            val actions = findFieldValue(clazz, rv, "mActions") as? Collection<*> ?: return@runCatching
+            for (action in actions) {
+                if (action == null || out.size >= 12) continue
+                val aCls = action.javaClass
+                val nested = findFieldValue(aCls, action, "mNestedViews")
+                if (nested != null && nested !== rv) {
+                    collectTextsFromRemoteViews(nested, out, depth + 1)
+                    continue
+                }
+                val methodName = findFieldValue(aCls, action, "methodName") as? String
+                if (methodName == "setText") {
+                    val value = findFieldValue(aCls, action, "value") as? CharSequence
+                    val str = value?.toString()?.trim().orEmpty()
+                    if (str.isNotEmpty() && str.length <= 80) {
+                        out.add(str)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun findFieldValue(startClass: Class<*>, target: Any, fieldName: String): Any? {
+        var cur: Class<*>? = startClass
+        while (cur != null && cur != Any::class.java) {
+            try {
+                val f = cur.getDeclaredField(fieldName)
+                f.isAccessible = true
+                return f.get(target)
+            } catch (_: NoSuchFieldException) {
+                cur = cur.superclass
+            } catch (_: Throwable) {
+                return null
+            }
+        }
+        return null
     }
 
     private fun syncWeatherAsync(force: Boolean) {
