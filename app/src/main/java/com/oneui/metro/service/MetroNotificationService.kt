@@ -81,8 +81,8 @@ class MetroNotificationService : NotificationListenerService() {
 
     private val liveActivityKeywords = listOf(
         "骑手", "配送中", "送达", "已接单", "正在前往", "距您", "距离",
-        "已到达", "上车点", "司机", "车牌", "导航中", "前方", "剩余",
-        "登机口", "检票口", "派送中", "取件码", "预计"
+        "已到达", "上车点", "司机", "车牌", "导航中", "正在导航", "前方", "剩余",
+        "登机口", "检票口", "派送中", "取件码", "预计送达", "预计到达", "预计上车"
     )
 
     private fun isDeviceInteractive(): Boolean {
@@ -285,13 +285,19 @@ class MetroNotificationService : NotificationListenerService() {
             val merged = "$title $detail".trim()
             if (merged.isBlank()) continue
             val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
+            val isNavCategory = notif.category == Notification.CATEGORY_NAVIGATION
+            val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            if (isGroupSummary) continue
+            // 地图导航类 App 仅认常驻进行中通知，避免天气预警/营销推送误占“导航进行中”
+            if (cat == "导航" && !isOngoing && !isNavCategory) continue
             val hitKeyword = liveActivityKeywords.any { merged.contains(it) }
             if (!isOngoing && !hitKeyword) continue
 
-            // 信息丰富度打分：避免“高德地图 · 导航中”这类保活壳通知盖过真正含路线/距离/时间的通知
+            // 优先级：常驻进行中通知 > 普通关键词通知；同类再按信息丰富度打分
+            val ongoingBonus = if (isOngoing || isNavCategory) 100_000_000_000L else 0L
             val isGeneric = isGenericLivePlaceholder(title) && isGenericLivePlaceholder(detail)
             val richnessBonus = if (isGeneric) 0L else 10_000_000_000L + (merged.length.coerceAtMost(120) * 1000L)
-            val score = richnessBonus + (sbn.postTime / 1000L)
+            val score = ongoingBonus + richnessBonus + (sbn.postTime / 1000L)
             if (score > bestScore) {
                 bestScore = score
                 best = com.oneui.metro.model.LiveActivityState(
