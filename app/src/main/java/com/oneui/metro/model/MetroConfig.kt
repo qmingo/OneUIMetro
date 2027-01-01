@@ -39,13 +39,19 @@ enum class ColorAppearance(val id: Int, val label: String) {
     }
 }
 
-enum class BgPreset(val id: Int, val label: String, val previewColors: IntArray) {
+enum class BgPreset(
+    val id: Int,
+    val label: String,
+    val previewColors: IntArray,
+    val isLight: Boolean = false
+) {
     DEEP_TEAL(0, "深海光束", intArrayOf(Color.parseColor("#001A2C"), Color.parseColor("#00435C"))),
     AURORA_RIBBON(1, "极光绸带", intArrayOf(Color.parseColor("#03222A"), Color.parseColor("#007A6E"))),
     CRIMSON_PRISM(2, "酒红棱镜", intArrayOf(Color.parseColor("#2B0718"), Color.parseColor("#7A1638"))),
     VIOLET_CIRCLES(3, "深紫星环", intArrayOf(Color.parseColor("#180C38"), Color.parseColor("#4B268C"))),
     AMBER_SHARDS(4, "琥珀射线", intArrayOf(Color.parseColor("#261306"), Color.parseColor("#8C3B10"))),
-    BOTANICAL_DARK(5, "墨绿浮影", intArrayOf(Color.parseColor("#052218"), Color.parseColor("#0F5E45")));
+    BOTANICAL_DARK(5, "墨绿浮影", intArrayOf(Color.parseColor("#052218"), Color.parseColor("#0F5E45"))),
+    FROST_AZURE(6, "晴空浅灰", intArrayOf(Color.parseColor("#F5F9FD"), Color.parseColor("#D9EBF8")), isLight = true);
 
     companion object {
         fun fromId(id: Int): BgPreset = entries.firstOrNull { it.id == id } ?: DEEP_TEAL

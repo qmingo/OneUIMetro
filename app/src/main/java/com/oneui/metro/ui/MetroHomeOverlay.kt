@@ -490,9 +490,16 @@ class MetroHomeOverlay(
     private var desktopPreviewView: ImageView? = null
     private var desktopBackdropPreview: MetroParallaxBackdrop? = null
     private var userNameView: TextView? = null
+    private var startTitleView: TextView? = null
+    private val topChromeGlyphs = mutableListOf<TextView>()
+    private var bottomAllAppsCircle: TextView? = null
+    private var bottomAllAppsHint: TextView? = null
+    private var bottomCharmGlyph: TextView? = null
+    private val groupHeaderViews = mutableListOf<TextView>()
     private var userAvatarLetterView: TextView? = null
     private var userAvatarImageView: ImageView? = null
     private var cachedUserAvatarBitmap: Bitmap? = null
+    private var customWallpaperIsLight: Boolean = false
     private var topHeaderBar: LinearLayout? = null
     private var bottomFooterBar: LinearLayout? = null
     private var drawerTopBar: LinearLayout? = null
@@ -730,20 +737,102 @@ class MetroHomeOverlay(
         }
     }
 
+    private fun isLightChromeBackdrop(): Boolean {
+        val hasCustomImg = customWallpaperView.visibility == View.VISIBLE
+        if (hasCustomImg) return customWallpaperIsLight
+        if (isActiveWp7OuterMode()) return isLightAppearance()
+        return resolveEffectiveBgPreset().isLight
+    }
+
+    /** 极速采样自定义背景图的顶/底栏区域感知亮度（0..255），自动判定浅色图还是深色图 */
+    private fun detectBitmapIsLight(bmp: Bitmap): Boolean = runCatching {
+        val w = bmp.width.coerceAtLeast(1)
+        val h = bmp.height.coerceAtLeast(1)
+        val cols = 12
+        var sumLuma = 0.0
+        var count = 0
+        // 重点采样顶部 22%（状态栏+开始标题+分组名）与底部 14%（全部应用+操作栏）
+        val sampleRows = intArrayOf(
+            (h * 0.04f).toInt(),
+            (h * 0.11f).toInt(),
+            (h * 0.18f).toInt(),
+            (h * 0.90f).toInt(),
+            (h * 0.96f).toInt()
+        )
+        for (ry in sampleRows) {
+            val y = ry.coerceIn(0, h - 1)
+            for (i in 0 until cols) {
+                val x = ((i + 0.5f) / cols * w).toInt().coerceIn(0, w - 1)
+                val c = bmp.getPixel(x, y)
+                val luma = 0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)
+                sumLuma += luma
+                count++
+            }
+        }
+        count > 0 && (sumLuma / count) >= 158.0
+    }.getOrDefault(false)
+
+    private fun applyChromeForegroundColors() {
+        val darkFg = isLightChromeBackdrop()
+        val titleColor = if (darkFg) Color.parseColor("#0F172A") else Color.WHITE
+        val userColor = if (darkFg) Color.parseColor("#1E293B") else Color.parseColor("#E6F2FF")
+        val glyphColor = if (darkFg) Color.parseColor("#D90F172A") else Color.parseColor("#CCFFFFFF")
+        val groupColor = if (darkFg) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
+        val hintColor = if (darkFg) Color.parseColor("#B30F172A") else Color.parseColor("#88FFFFFF")
+
+        startTitleView?.setTextColor(titleColor)
+        userNameView?.setTextColor(userColor)
+        topChromeGlyphs.forEach { it.setTextColor(glyphColor) }
+        bottomCharmGlyph?.setTextColor(glyphColor)
+        bottomAllAppsHint?.setTextColor(hintColor)
+        bottomAllAppsCircle?.let { btn ->
+            btn.setTextColor(if (darkFg) Color.parseColor("#0F172A") else Color.parseColor("#EEFFFFFF"))
+            btn.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (darkFg) Color.parseColor("#120F172A") else Color.parseColor("#10FFFFFF"))
+                setStroke(
+                    (1.0f * density).toInt().coerceAtLeast(1),
+                    if (darkFg) Color.parseColor("#800F172A") else Color.parseColor("#A8FFFFFF")
+                )
+            }
+        }
+        groupHeaderViews.forEach { it.setTextColor(groupColor) }
+
+        // 同步系统状态栏深浅图标颜色，防止浅色背景下白色时间/电量看不清
+        if (!isPreviewMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val ctrl = windowInsetsController ?: rootView?.windowInsetsController
+                val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                ctrl?.setSystemBarsAppearance(if (darkFg) mask else 0, mask)
+            }
+        }
+    }
+
     private fun applyBackdrop() {
         lastAppliedLightAppearance = isLightAppearance()
         val effectivePreset = resolveEffectiveBgPreset()
         val hasCustomImg = customWallpaperView.visibility == View.VISIBLE
         if (hasCustomImg) {
             parallaxBackdrop.setPreset(effectivePreset, solidBase = false)
+            setBackgroundColor(if (customWallpaperIsLight) Color.WHITE else Color.BLACK)
+            val isWp8 = isActiveWp8OuterMode()
+            wallpaperScrimView.setBackgroundColor(
+                when {
+                    customWallpaperIsLight -> Color.argb(36, 255, 255, 255)
+                    isWp8 -> Color.argb(46, 0, 0, 0)
+                    else -> Color.argb(56, 0, 10, 20)
+                }
+            )
+            applyChromeForegroundColors()
+            return
+        }
+        if (isActiveWp7OuterMode()) {
             setBackgroundColor(if (isLightAppearance()) Color.WHITE else Color.BLACK)
-            return
-        }
-        if (isLightAppearance() && !isActiveWp8OuterMode()) {
-            setBackgroundColor(if (isActiveWp7OuterMode()) Color.WHITE else Color.parseColor("#F1F5F9"))
             parallaxBackdrop.setPreset(effectivePreset, solidBase = false)
+            applyChromeForegroundColors()
             return
         }
+        // Win8 预置背景（深海光束/极光绸带等）所见即所得，始终按预置原色绘制
         if (isPreviewMode) {
             setBackgroundColor(Color.TRANSPARENT)
             parallaxBackdrop.setPreset(effectivePreset, solidBase = true)
@@ -755,14 +844,15 @@ class MetroHomeOverlay(
                 }
                 ThemeStyle.FLUENT_ACRYLIC -> {
                     setBackgroundColor(Color.argb(46, 6, 12, 22))
-                    parallaxBackdrop.setPreset(effectivePreset, solidBase = false)
+                    parallaxBackdrop.setPreset(effectivePreset, solidBase = true)
                 }
                 ThemeStyle.ONEUI_FUSION -> {
                     setBackgroundColor(Color.argb(95, 10, 14, 20))
-                    parallaxBackdrop.setPreset(config.bgPreset, solidBase = false)
+                    parallaxBackdrop.setPreset(effectivePreset, solidBase = true)
                 }
             }
         }
+        applyChromeForegroundColors()
     }
 
     private fun setupInsets() {
@@ -829,6 +919,7 @@ class MetroHomeOverlay(
             letterSpacing = -0.025f
             setOnClickListener { clearEditSelection() }
         }
+        startTitleView = titleTv
         header.addView(titleTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
         if (!isPreviewMode) {
@@ -872,20 +963,25 @@ class MetroHomeOverlay(
         }
 
         // Win8.1 官方极简顶栏：右侧保留语义缩放、添加特色磁贴、搜索与切原生符号，保持极致呼吸感
+        topChromeGlyphs.clear()
         if (!isPreviewMode) {
-            header.addView(makeBareTopGlyph("⊟") { openSemanticZoom() })
+            val gZoom = makeBareTopGlyph("⊟") { openSemanticZoom() }.also { topChromeGlyphs.add(it) }
+            header.addView(gZoom)
             header.addView(makeGap(2))
-            header.addView(makeBareTopGlyph("+") { showAddSpecialTileMenu() })
+            val gAdd = makeBareTopGlyph("+") { showAddSpecialTileMenu() }.also { topChromeGlyphs.add(it) }
+            header.addView(gAdd)
             header.addView(makeGap(2))
         }
-        header.addView(makeBareTopGlyph("⌕") { openAppDrawer(focusSearch = true) })
+        val gSearch = makeBareTopGlyph("⌕") { openAppDrawer(focusSearch = true) }.also { topChromeGlyphs.add(it) }
+        header.addView(gSearch)
 
         if (!isPreviewMode && onToggleNativeFallback != null) {
             header.addView(makeGap(6))
-            header.addView(makeBareTopGlyph("⊞") {
+            val gNative = makeBareTopGlyph("⊞") {
                 clearEditSelection()
                 onToggleNativeFallback.invoke()
-            })
+            }.also { topChromeGlyphs.add(it) }
+            header.addView(gNative)
         }
 
         rootCol.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -938,6 +1034,7 @@ class MetroHomeOverlay(
             }
             bottomFooterBar = footer
             val allAppsBtn = makeMetroCircleButton("↓") { openAppDrawer(focusSearch = false) }
+            bottomAllAppsCircle = allAppsBtn
             val allAppsHint = TextView(context).apply {
                 text = "全部应用"
                 setTextColor(Color.parseColor("#88FFFFFF"))
@@ -946,11 +1043,15 @@ class MetroHomeOverlay(
                 setPadding((8 * density).toInt(), 0, 0, 0)
                 setOnClickListener { openAppDrawer(focusSearch = false) }
             }
+            bottomAllAppsHint = allAppsHint
             footer.addView(allAppsBtn)
             footer.addView(allAppsHint, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            footer.addView(makeBareTopGlyph("≡") { openCharmBar() })
+            val charmBtn = makeBareTopGlyph("≡") { openCharmBar() }
+            bottomCharmGlyph = charmBtn
+            footer.addView(charmBtn)
             rootCol.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
+        applyChromeForegroundColors()
 
         addView(rootCol, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
@@ -2173,6 +2274,7 @@ class MetroHomeOverlay(
         liveTiles.clear()
         allRenderedTiles.clear()
         tileByPackage.clear()
+        groupHeaderViews.clear()
         folderViewById.clear()
         groupAnchorViews.clear()
         clockTextView = null
@@ -2268,28 +2370,43 @@ class MetroHomeOverlay(
             val rowBottomPad = (8 * density).toInt()
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.TOP
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, rowTopPad, (28 * density).toInt(), rowBottomPad)
             }
-            val availW = ((if (width > 0) width else resources.displayMetrics.widthPixels) - (40 * density)).coerceAtLeast(360 * density)
+            val screenW = if (width > 0) width else resources.displayMetrics.widthPixels
+            val screenH = if (height > 0) height else resources.displayMetrics.heightPixels
+            val availW = (screenW - (40 * density)).coerceAtLeast(360 * density)
             val measuredHostH = contentHost.height.toFloat()
             if (measuredHostH > 200f) {
                 lastMeasuredHostHeightPx = measuredHostH.toInt()
             }
+            val chromeReserveH = if (measuredHostH > 200f && screenH > measuredHostH) {
+                (screenH - measuredHostH).coerceIn(120 * density, 260 * density)
+            } else {
+                180 * density
+            }
             val availH = if (measuredHostH > 200f) {
                 measuredHostH
             } else {
-                ((if (height > 0) height else resources.displayMetrics.heightPixels) - (180 * density)).coerceAtLeast(360 * density)
+                (screenH - chromeReserveH).coerceAtLeast(360 * density)
             }
+            val shortSideH = minOf(screenW, screenH).toFloat()
+            val unifiedAvailH = minOf(availH, (shortSideH - chromeReserveH).coerceAtLeast(320 * density))
             val byWidth = (availW / 8.85f).toInt()
             val gapPx = (6 * density).toInt()
             val groupHeaderH = (32 * density).toInt()
-            // 按 contentHost 真实可用高度精确反算 8 行边长：确保 8*cell + 7*gap 严丝合缝塞进分组标题与底部操作栏之间，永不裁切
-            val usableGridH = (availH - groupHeaderH - rowTopPad - rowBottomPad).toInt().coerceAtLeast((300 * density).toInt())
+            // 统一以屏幕短边（横屏可用高度）为基准反算 8 行边长，确保内屏横屏与竖屏卡片高度 100% 像素级完全一致
+            val usableGridH = (unifiedAvailH - groupHeaderH - rowTopPad - rowBottomPad).toInt().coerceAtLeast((280 * density).toInt())
             val cellFor8Rows = (usableGridH - 7 * gapPx) / 8
             val cellSizePx = minOf(byWidth, cellFor8Rows)
-                .coerceIn((42 * density).toInt(), (78 * density).toInt())
-            val dynamicMaxRows = ((usableGridH + gapPx) / (cellSizePx + gapPx)).coerceAtLeast(6)
+                .coerceIn((42 * density).toInt(), (72 * density).toInt())
+            val dynamicMaxRows = 8
+
+            // 竖持卡片收敛后，让顶栏「开始」与底栏「全部应用」同步向卡片靠拢，保持与横屏完全一致的紧凑间距
+            val actualBlockH = groupHeaderH + dynamicMaxRows * cellSizePx + (dynamicMaxRows - 1) * gapPx + rowTopPad + rowBottomPad
+            val extraHalfV = ((availH - actualBlockH) / 2f).toInt().coerceAtLeast(0)
+            topHeaderBar?.translationY = extraHalfV.toFloat()
+            bottomFooterBar?.translationY = -extraHalfV.toFloat()
 
             var isFirstGroup = true
             groupedPins.forEach { (groupName, pins) ->
@@ -2315,6 +2432,8 @@ class MetroHomeOverlay(
                 resetVerticalParallax()
             }
         } else {
+            topHeaderBar?.translationY = 0f
+            bottomFooterBar?.translationY = 0f
             val vScroll = ScrollView(context).apply {
                 isVerticalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -2642,14 +2761,14 @@ class MetroHomeOverlay(
         val displayTitle = MetroConfig.loadGroupTitle(context, groupKey, defaultTitle)
         return TextView(context).apply {
             text = displayTitle
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(if (isLightChromeBackdrop()) Color.parseColor("#334155") else Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             setPadding(0, (4 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
             setOnClickListener {
                 showGroupHeaderMenu(groupKey, displayTitle)
             }
-        }
+        }.also { groupHeaderViews.add(it) }
     }
 
     private fun showGroupHeaderMenu(groupKey: String, currentTitle: String) {
@@ -5059,6 +5178,7 @@ class MetroHomeOverlay(
         if (bytes == null || bytes.isEmpty()) {
             cachedWallpaperBitmap?.takeIf { !it.isRecycled }?.recycle()
             cachedWallpaperBitmap = null
+            customWallpaperIsLight = false
             customWallpaperView.setImageDrawable(null)
             customWallpaperView.visibility = View.GONE
             wallpaperScrimView.visibility = View.GONE
@@ -5071,6 +5191,7 @@ class MetroHomeOverlay(
         if (bmp != null) {
             cachedWallpaperBitmap?.takeIf { !it.isRecycled && it !== bmp }?.recycle()
             cachedWallpaperBitmap = bmp
+            customWallpaperIsLight = detectBitmapIsLight(bmp)
             customWallpaperView.setImageBitmap(bmp)
             customWallpaperView.visibility = View.VISIBLE
             wallpaperScrimView.visibility = View.VISIBLE

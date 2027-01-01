@@ -283,6 +283,16 @@ class MainActivity : Activity() {
         panel.addView(
             applyBtn,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (42 * d).toInt()).apply {
+                bottomMargin = (6 * d).toInt()
+            }
+        )
+        panel.addView(
+            TextView(this).apply {
+                text = "提示：切到原生 One UI 桌面后，轻点或左滑屏幕右侧微光竖条（或点上方蓝色按钮）即可随时返回 Metro 桌面。"
+                setTextColor(Color.parseColor("#94A3B8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = (14 * d).toInt()
             }
         )

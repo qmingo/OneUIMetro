@@ -100,7 +100,7 @@ class MetroHabitTileView(
         }
         subTv.text = when {
             isSmall -> newData.title
-            done -> "今日已达成 · 点击继续 +1"
+            done -> "今日已达成"
             else -> "点击 +1 ${newData.unit}"
         }
         titleTv.text = newData.title

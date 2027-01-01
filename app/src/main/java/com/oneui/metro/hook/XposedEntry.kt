@@ -44,6 +44,7 @@ class XposedEntry : IXposedHookLoadPackage {
         val hostRoot: ViewGroup,
         val overlay: MetroHomeOverlay,
         val restoreChip: View,
+        val onRestoreChipShown: () -> Unit,
         val configReceiver: BroadcastReceiver,
         val packageReceiver: BroadcastReceiver,
         var currentConfig: MetroConfig
@@ -337,16 +338,19 @@ class XposedEntry : IXposedHookLoadPackage {
         )
 
         val d = activity.resources.displayMetrics.density
-        // 方案 B：三星 Edge 风格侧边隐形手柄（平时仅右侧边缘一根 4dp 半透明微光竖条，轻点或左滑切回 Metro 桌面）
+        // 三星 Edge 风格侧边手柄：刚切回原生桌面时先展开 3.2 秒「◀ 返回 Metro」引导胶囊，随后自动收起为 4dp 微光竖条
+        var collapseHintRunnable: Runnable? = null
+        lateinit var hintPill: TextView
         val restoreChip = FrameLayout(activity).apply {
             visibility = View.GONE
             isClickable = true
+            minimumWidth = (22 * d).toInt()
             val pill = View(activity).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 3f * d
-                    setColor(Color.parseColor("#66FFFFFF"))
-                    setStroke(1, Color.parseColor("#33000000"))
+                    setColor(Color.parseColor("#88FFFFFF"))
+                    setStroke(1, Color.parseColor("#44000000"))
                 }
             }
             addView(
@@ -355,7 +359,34 @@ class XposedEntry : IXposedHookLoadPackage {
                     marginEnd = (2 * d).toInt()
                 }
             )
+            hintPill = TextView(activity).apply {
+                text = "◀ 返回 Metro"
+                setTextColor(Color.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                gravity = Gravity.CENTER
+                setPadding((12 * d).toInt(), (7 * d).toInt(), (10 * d).toInt(), (7 * d).toInt())
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadii = floatArrayOf(18f * d, 18f * d, 4f * d, 4f * d, 4f * d, 4f * d, 18f * d, 18f * d)
+                    setColor(Color.parseColor("#E60F172A"))
+                    setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#6638BDF8"))
+                }
+                visibility = View.GONE
+            }
+            addView(
+                hintPill,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER_VERTICAL or Gravity.END
+                ).apply {
+                    marginEnd = (8 * d).toInt()
+                }
+            )
             val triggerRestore = {
+                collapseHintRunnable?.let { removeCallbacks(it) }
+                hintPill.animate().cancel()
+                hintPill.visibility = View.GONE
                 sessionRef.userFallbackActive = false
                 applyVisibilityState(sessionRef, sessionRef.currentConfig.enabled)
                 overlay.playEntranceAnimation()
@@ -392,6 +423,24 @@ class XposedEntry : IXposedHookLoadPackage {
                     else -> false
                 }
             }
+        }
+        val showRestoreHintBriefly: () -> Unit = {
+            collapseHintRunnable?.let { restoreChip.removeCallbacks(it) }
+            hintPill.animate().cancel()
+            hintPill.visibility = View.VISIBLE
+            hintPill.alpha = 0f
+            hintPill.translationX = 24f * d
+            hintPill.animate().alpha(1f).translationX(0f).setDuration(220L).start()
+            val r = Runnable {
+                hintPill.animate()
+                    .alpha(0f)
+                    .translationX(20f * d)
+                    .setDuration(260L)
+                    .withEndAction { hintPill.visibility = View.GONE }
+                    .start()
+            }
+            collapseHintRunnable = r
+            restoreChip.postDelayed(r, 3200L)
         }
 
         val configReceiver = object : BroadcastReceiver() {
@@ -556,7 +605,7 @@ class XposedEntry : IXposedHookLoadPackage {
             }
         }
 
-        sessionRef = HostSession(decor, hostRoot, overlay, restoreChip, configReceiver, packageReceiver, config)
+        sessionRef = HostSession(decor, hostRoot, overlay, restoreChip, showRestoreHintBriefly, configReceiver, packageReceiver, config)
         sessions[activity] = sessionRef
 
         val overlayLp = FrameLayout.LayoutParams(
@@ -567,7 +616,7 @@ class XposedEntry : IXposedHookLoadPackage {
         hostRoot.addView(overlay, safeIdx, overlayLp)
 
         val chipLp = FrameLayout.LayoutParams(
-            (22 * d).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
             (108 * d).toInt(),
             Gravity.CENTER_VERTICAL or Gravity.END
         )
@@ -676,8 +725,12 @@ class XposedEntry : IXposedHookLoadPackage {
         session.overlay.visibility = if (showMetro) View.VISIBLE else View.GONE
         session.overlay.setActive(showMetro)
 
+        val wasChipVisible = session.restoreChip.visibility == View.VISIBLE
         val showRestoreChip = session.currentConfig.enabled && session.userFallbackActive
         session.restoreChip.visibility = if (showRestoreChip) View.VISIBLE else View.GONE
+        if (showRestoreChip && !wasChipVisible) {
+            session.onRestoreChipShown.invoke()
+        }
 
         if (showMetro) {
             if (session.hostRoot === session.decorRoot) {

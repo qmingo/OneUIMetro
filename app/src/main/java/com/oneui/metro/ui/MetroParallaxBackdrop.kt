@@ -61,7 +61,11 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
         lastW = w
         lastH = h
         val c = preset.previewColors
-        val alpha = if (drawSolidBase) 232 else 0
+        val alpha = when {
+            !drawSolidBase -> 0
+            preset.isLight -> 255
+            else -> 232
+        }
         val startCol = Color.argb(alpha, Color.red(c[0]), Color.green(c[0]), Color.blue(c[0]))
         val endCol = Color.argb(alpha, Color.red(c[1]), Color.green(c[1]), Color.blue(c[1]))
         basePaint.shader = LinearGradient(
@@ -91,6 +95,7 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
             BgPreset.VIOLET_CIRCLES -> drawVioletRings(canvas, w, h)
             BgPreset.AMBER_SHARDS -> drawAmberShards(canvas, w, h)
             BgPreset.BOTANICAL_DARK -> drawBotanicalCurves(canvas, w, h)
+            BgPreset.FROST_AZURE -> drawFrostAzureRibbons(canvas, w, h)
         }
 
         canvas.restore()
@@ -174,6 +179,20 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
         canvas.drawCircle(w * 0.72f, h * 0.14f, w * 0.48f, shapePaint)
         shapePaint.color = Color.argb(28, 0, 180, 130)
         canvas.drawCircle(w * 1.18f, h * 0.76f, w * 0.54f, shapePaint)
+    }
+
+    private fun drawFrostAzureRibbons(canvas: Canvas, w: Float, h: Float) {
+        // 清爽浅色 Win8 冰蓝几何光束 + 柔白折光斜带
+        shapePaint.color = Color.argb(46, 56, 189, 248)
+        drawSlantBand(canvas, w * 0.04f, w * 0.36f, h)
+        shapePaint.color = Color.argb(120, 255, 255, 255)
+        drawSlantBand(canvas, w * 0.44f, w * 0.74f, h)
+        shapePaint.color = Color.argb(40, 14, 165, 233)
+        drawSlantBand(canvas, w * 0.92f, w * 1.32f, h)
+
+        strokePaint.color = Color.argb(95, 255, 255, 255)
+        canvas.drawLine(w * 0.34f, 0f, w * 0.02f, h, strokePaint)
+        canvas.drawLine(w * 0.84f, 0f, w * 0.52f, h, strokePaint)
     }
 
     private fun drawSlantBand(canvas: Canvas, xStart: Float, xEnd: Float, h: Float) {
