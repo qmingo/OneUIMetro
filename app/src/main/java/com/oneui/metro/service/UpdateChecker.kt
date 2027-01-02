@@ -19,6 +19,13 @@ object UpdateChecker {
     private const val WEB_LATEST_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
     private const val CACHE_PREFS = "metro_update_check_cache"
     private const val KEY_LAST_CHECK_MS = "last_check_ms"
+    private const val KEY_DESKTOP_LAST_CHECK_MS = "desktop_last_check_ms"
+    private const val KEY_IGNORED_VERSION = "ignored_version"
+    private const val KEY_CACHED_TAG = "cached_tag"
+    private const val KEY_CACHED_VER = "cached_ver"
+    private const val KEY_CACHED_NOTES = "cached_notes"
+    private const val KEY_CACHED_APK = "cached_apk"
+    private const val KEY_CACHED_HTML = "cached_html"
 
     data class ReleaseInfo(
         val tagName: String,
@@ -28,8 +35,8 @@ object UpdateChecker {
         val htmlUrl: String
     )
 
-    fun getCurrentVersionName(context: Context): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+    fun getCurrentVersionName(context: Context, targetPackage: String = context.packageName): String = runCatching {
+        context.packageManager.getPackageInfo(targetPackage, 0).versionName ?: "1.0.0"
     }.getOrDefault("1.0.0")
 
     fun shouldRunSilentCheck(context: Context): Boolean {
@@ -41,6 +48,51 @@ object UpdateChecker {
     fun markCheckedNow(context: Context) {
         context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
             .edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
+    }
+
+    fun shouldRunDesktopCheck(context: Context): Boolean {
+        val sp = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+        val last = sp.getLong(KEY_DESKTOP_LAST_CHECK_MS, 0L)
+        return System.currentTimeMillis() - last > 24 * 3600_000L
+    }
+
+    fun markDesktopCheckedNow(context: Context) {
+        context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_DESKTOP_LAST_CHECK_MS, System.currentTimeMillis()).apply()
+    }
+
+    fun isVersionIgnored(context: Context, versionName: String): Boolean {
+        val sp = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+        val ignored = sp.getString(KEY_IGNORED_VERSION, "")?.trim().orEmpty()
+        return ignored.isNotEmpty() && ignored.equals(versionName.removePrefix("v").removePrefix("V").trim(), ignoreCase = true)
+    }
+
+    fun ignoreVersion(context: Context, versionName: String) {
+        val clean = versionName.removePrefix("v").removePrefix("V").trim()
+        context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_IGNORED_VERSION, clean).apply()
+    }
+
+    fun saveCachedRelease(context: Context, info: ReleaseInfo) {
+        context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CACHED_TAG, info.tagName)
+            .putString(KEY_CACHED_VER, info.versionName)
+            .putString(KEY_CACHED_NOTES, info.releaseNotes.take(1500))
+            .putString(KEY_CACHED_APK, info.apkDownloadUrl ?: "")
+            .putString(KEY_CACHED_HTML, info.htmlUrl)
+            .apply()
+    }
+
+    fun loadCachedRelease(context: Context): ReleaseInfo? {
+        val sp = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+        val tag = sp.getString(KEY_CACHED_TAG, "")?.trim().orEmpty()
+        val ver = sp.getString(KEY_CACHED_VER, "")?.trim().orEmpty()
+        if (tag.isEmpty() || ver.isEmpty()) return null
+        val notes = sp.getString(KEY_CACHED_NOTES, "").orEmpty()
+        val apk = sp.getString(KEY_CACHED_APK, "")?.takeIf { it.isNotBlank() }
+        val html = sp.getString(KEY_CACHED_HTML, WEB_LATEST_URL).orEmpty().ifBlank { WEB_LATEST_URL }
+        return ReleaseInfo(tag, ver, notes, apk, html)
     }
 
     fun fetchLatestRelease(): ReleaseInfo? {

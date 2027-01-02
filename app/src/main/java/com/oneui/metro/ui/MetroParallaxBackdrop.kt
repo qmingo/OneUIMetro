@@ -1,14 +1,21 @@
 package com.oneui.metro.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
 import com.oneui.metro.model.BgPreset
+import com.oneui.metro.model.MetroConfig
+import java.util.concurrent.ConcurrentHashMap
 
 class MetroParallaxBackdrop(context: Context) : View(context) {
 
@@ -20,12 +27,15 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
     private var lastH: Int = 0
 
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f
     }
     private val path = Path()
+    private val srcRect = Rect()
+    private val dstRect = RectF()
 
     fun setPreset(newPreset: BgPreset, solidBase: Boolean) {
         if (preset == newPreset && drawSolidBase == solidBase) return
@@ -36,7 +46,7 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
     }
 
     fun setScrollProgress(scrollX: Int) {
-        val target = -scrollX * 0.25f
+        val target = -scrollX * 0.16f
         if (target != parallaxOffsetPx) {
             parallaxOffsetPx = target
             invalidate()
@@ -44,7 +54,7 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
     }
 
     fun setVerticalScrollProgress(scrollY: Int) {
-        val target = -(scrollY * 0.22f).coerceIn(0f, (height * 0.14f).coerceAtLeast(120f))
+        val target = -(scrollY * 0.14f).coerceIn(0f, (height * 0.10f).coerceAtLeast(90f))
         if (target != parallaxOffsetY) {
             parallaxOffsetY = target
             invalidate()
@@ -64,7 +74,7 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
         val alpha = when {
             !drawSolidBase -> 0
             preset.isLight -> 255
-            else -> 232
+            else -> 255
         }
         val startCol = Color.argb(alpha, Color.red(c[0]), Color.green(c[0]), Color.blue(c[0]))
         val endCol = Color.argb(alpha, Color.red(c[1]), Color.green(c[1]), Color.blue(c[1]))
@@ -72,6 +82,36 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
             0f, 0f, w.toFloat(), h.toFloat(),
             startCol, endCol, Shader.TileMode.CLAMP
         )
+    }
+
+    private fun drawableNameForPreset(p: BgPreset): String? = when (p) {
+        BgPreset.DEEP_TEAL -> "bg_win8_goat_2027"
+        BgPreset.CRIMSON_PRISM -> "bg_win8_pop_floral"
+        BgPreset.AMBER_SHARDS -> "bg_win8_cosmic"
+        else -> null
+    }
+
+    private fun loadPresetBitmap(p: BgPreset): Bitmap? {
+        val name = drawableNameForPreset(p) ?: return null
+        cachedArtBitmaps[name]?.takeIf { !it.isRecycled }?.let { return it }
+        val bmp = runCatching {
+            val res = context.resources
+            var resId = res.getIdentifier(name, "drawable", context.packageName)
+            var targetRes = res
+            if (resId == 0) {
+                val modCtx = context.createPackageContext(MetroConfig.MODULE_PACKAGE, Context.CONTEXT_IGNORE_SECURITY)
+                resId = modCtx.resources.getIdentifier(name, "drawable", MetroConfig.MODULE_PACKAGE)
+                targetRes = modCtx.resources
+            }
+            if (resId != 0) {
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                BitmapFactory.decodeResource(targetRes, resId, opts)
+            } else null
+        }.getOrNull()
+        if (bmp != null) {
+            cachedArtBitmaps[name] = bmp
+        }
+        return bmp
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -85,104 +125,141 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
             canvas.drawRect(0f, 0f, w, h, basePaint)
         }
 
-        canvas.save()
-        canvas.translate(parallaxOffsetPx, parallaxOffsetY)
-
-        when (preset) {
-            BgPreset.DEEP_TEAL -> drawDeepTealRibbons(canvas, w, h)
-            BgPreset.AURORA_RIBBON -> drawAuroraWaves(canvas, w, h)
-            BgPreset.CRIMSON_PRISM -> drawCrimsonPrisms(canvas, w, h)
-            BgPreset.VIOLET_CIRCLES -> drawVioletRings(canvas, w, h)
-            BgPreset.AMBER_SHARDS -> drawAmberShards(canvas, w, h)
-            BgPreset.BOTANICAL_DARK -> drawBotanicalCurves(canvas, w, h)
-            BgPreset.FROST_AZURE -> drawFrostAzureRibbons(canvas, w, h)
+        // 1. 优先绘制高精度内置艺术插画壁纸（瑞羊祥云 / 幻紫花涡 / 星际奇境）
+        val artBmp = if (drawSolidBase) loadPresetBitmap(preset) else null
+        if (artBmp != null && !artBmp.isRecycled) {
+            drawArtWallpaperWithParallax(canvas, artBmp, w, h)
+            return
         }
 
+        // 2. 经典原版 Win8 矢量纹样（经典蓝环 / 深紫烟波 / 钴蓝羽翼 / 晴空浅灰）
+        canvas.save()
+        canvas.translate(parallaxOffsetPx, parallaxOffsetY)
+        when (preset) {
+            BgPreset.AURORA_RIBBON -> drawWin8BlueRings(canvas, w, h)
+            BgPreset.VIOLET_CIRCLES -> drawWin8SilkWaves(canvas, w, h)
+            BgPreset.BOTANICAL_DARK -> drawWin8CobaltSwirl(canvas, w, h)
+            BgPreset.FROST_AZURE -> drawFrostAzureRibbons(canvas, w, h)
+            else -> drawWin8SilkWaves(canvas, w, h)
+        }
         canvas.restore()
     }
 
-    private fun drawDeepTealRibbons(canvas: Canvas, w: Float, h: Float) {
-        shapePaint.color = Color.argb(52, 90, 215, 255)
-        drawSlantBand(canvas, w * 0.06f, w * 0.40f, h)
-        shapePaint.color = Color.argb(34, 255, 255, 255)
-        drawSlantBand(canvas, w * 0.48f, w * 0.78f, h)
-        shapePaint.color = Color.argb(46, 0, 195, 235)
-        drawSlantBand(canvas, w * 0.96f, w * 1.38f, h)
-
-        strokePaint.color = Color.argb(48, 255, 255, 255)
-        canvas.drawLine(w * 0.34f, 0f, w * 0.02f, h, strokePaint)
-        canvas.drawLine(w * 0.86f, 0f, w * 0.54f, h, strokePaint)
+    private fun drawArtWallpaperWithParallax(canvas: Canvas, bmp: Bitmap, w: Float, h: Float) {
+        val bw = bmp.width.toFloat().coerceAtLeast(1f)
+        val bh = bmp.height.toFloat().coerceAtLeast(1f)
+        // 保持上下完整露出顶部/底部装饰纹样，水平留出适当余量做视差滑动
+        val scale = maxOf(w / bw, h / bh)
+        val drawW = bw * scale
+        val drawH = bh * scale
+        val maxShiftX = ((drawW - w) * 0.5f).coerceAtLeast(0f)
+        val shiftX = parallaxOffsetPx.coerceIn(-maxShiftX, maxShiftX)
+        val left = (w - drawW) * 0.5f + shiftX
+        val top = (h - drawH) * 0.5f
+        srcRect.set(0, 0, bmp.width, bmp.height)
+        dstRect.set(left, top, left + drawW, top + drawH)
+        canvas.drawBitmap(bmp, srcRect, dstRect, bmpPaint)
     }
 
-    private fun drawAuroraWaves(canvas: Canvas, w: Float, h: Float) {
-        // Win8.1 标志性极光折浪绸带
-        shapePaint.color = Color.argb(66, 0, 225, 200)
+    /** 参照原版 Win8 图 4：微软经典蓝 + 顶部/底部精密同心机械圆环与刻度弧 */
+    private fun drawWin8BlueRings(canvas: Canvas, w: Float, h: Float) {
+        val unit = minOf(w, h)
+        // 顶部偏右主机械圆环组
+        val cx1 = w * 0.62f
+        val cy1 = h * 0.08f
+        shapePaint.color = Color.argb(36, 56, 189, 248)
+        canvas.drawCircle(cx1, cy1, unit * 0.34f, shapePaint)
+        shapePaint.color = Color.argb(44, 14, 116, 210)
+        canvas.drawCircle(cx1, cy1, unit * 0.22f, shapePaint)
+
+        strokePaint.pathEffect = null
+        strokePaint.color = Color.argb(66, 125, 211, 252)
+        strokePaint.strokeWidth = unit * 0.022f
+        canvas.drawArc(
+            RectF(cx1 - unit * 0.28f, cy1 - unit * 0.28f, cx1 + unit * 0.28f, cy1 + unit * 0.28f),
+            12f, 155f, false, strokePaint
+        )
+        strokePaint.color = Color.argb(52, 186, 230, 253)
+        strokePaint.strokeWidth = unit * 0.006f
+        canvas.drawCircle(cx1, cy1, unit * 0.16f, strokePaint)
+        canvas.drawCircle(cx1, cy1, unit * 0.11f, strokePaint)
+        strokePaint.pathEffect = DashPathEffect(floatArrayOf(unit * 0.015f, unit * 0.015f), 0f)
+        strokePaint.strokeWidth = unit * 0.012f
+        canvas.drawCircle(cx1, cy1, unit * 0.20f, strokePaint)
+
+        // 底部弧形同心圆组
+        val cx2 = w * 0.28f
+        val cy2 = h * 0.98f
+        strokePaint.pathEffect = null
+        strokePaint.color = Color.argb(56, 96, 165, 250)
+        strokePaint.strokeWidth = unit * 0.018f
+        canvas.drawCircle(cx2, cy2, unit * 0.26f, strokePaint)
+        strokePaint.color = Color.argb(42, 191, 219, 254)
+        strokePaint.strokeWidth = unit * 0.006f
+        canvas.drawCircle(cx2, cy2, unit * 0.19f, strokePaint)
+        canvas.drawCircle(w * 0.84f, h * 0.95f, unit * 0.22f, strokePaint)
+    }
+
+    /** 参照原版 Win8 图 2：深皇家紫 + 底部/右下角丝绸般流动的层叠柔光紫线波 */
+    private fun drawWin8SilkWaves(canvas: Canvas, w: Float, h: Float) {
+        val unit = minOf(w, h)
+        // 柔和半透明底层丝绸面
+        shapePaint.color = Color.argb(32, 139, 92, 246)
         path.reset()
-        path.moveTo(-w * 0.1f, h * 0.25f)
-        path.cubicTo(w * 0.35f, h * 0.05f, w * 0.65f, h * 0.55f, w * 1.35f, h * 0.22f)
-        path.lineTo(w * 1.35f, h * 0.58f)
-        path.cubicTo(w * 0.70f, h * 0.85f, w * 0.30f, h * 0.35f, -w * 0.1f, h * 0.62f)
+        path.moveTo(-w * 0.1f, h * 0.96f)
+        path.cubicTo(w * 0.28f, h * 0.78f, w * 0.56f, h * 0.62f, w * 0.82f, h * 0.74f)
+        path.cubicTo(w * 0.98f, h * 0.82f, w * 1.15f, h * 0.68f, w * 1.30f, h * 0.82f)
+        path.lineTo(w * 1.30f, h * 1.15f)
+        path.lineTo(-w * 0.1f, h * 1.15f)
         path.close()
         canvas.drawPath(path, shapePaint)
 
-        shapePaint.color = Color.argb(52, 80, 255, 225)
+        // 4 条层叠交织的半透明电光紫细丝带
+        strokePaint.pathEffect = null
+        val alphas = intArrayOf(92, 68, 48, 34)
+        val widths = floatArrayOf(0.008f, 0.005f, 0.004f, 0.003f)
+        for (i in 0..3) {
+            val shiftY = i * h * 0.032f
+            strokePaint.color = Color.argb(alphas[i], 192, 132, 252)
+            strokePaint.strokeWidth = (unit * widths[i]).coerceAtLeast(1.5f)
+            path.reset()
+            path.moveTo(-w * 0.08f, h * 0.94f + shiftY)
+            path.cubicTo(
+                w * 0.25f, h * 0.76f + shiftY,
+                w * 0.52f, h * 0.88f - shiftY * 0.5f,
+                w * 0.72f, h * 0.68f + shiftY
+            )
+            path.cubicTo(
+                w * 0.90f, h * 0.54f + shiftY,
+                w * 1.06f, h * 0.78f,
+                w * 1.28f, h * 0.66f + shiftY
+            )
+            canvas.drawPath(path, strokePaint)
+        }
+    }
+
+    /** 参照原版 Win8.1 图 5：经典钴蓝 + 丝滑大弧深蓝羽翼旋带 */
+    private fun drawWin8CobaltSwirl(canvas: Canvas, w: Float, h: Float) {
+        shapePaint.color = Color.argb(95, 0, 38, 96)
         path.reset()
-        path.moveTo(-w * 0.1f, h * 0.52f)
-        path.cubicTo(w * 0.42f, h * 0.30f, w * 0.78f, h * 0.78f, w * 1.40f, h * 0.44f)
-        path.lineTo(w * 1.40f, h * 0.76f)
-        path.cubicTo(w * 0.72f, h * 0.98f, w * 0.36f, h * 0.56f, -w * 0.1f, h * 0.84f)
+        path.moveTo(w * 0.42f, -h * 0.08f)
+        path.cubicTo(w * 0.62f, h * 0.18f, w * 0.54f, h * 0.58f, w * 0.36f, h * 1.08f)
+        path.lineTo(w * 0.66f, h * 1.08f)
+        path.cubicTo(w * 0.74f, h * 0.55f, w * 0.86f, h * 0.18f, w * 0.76f, -h * 0.08f)
         path.close()
         canvas.drawPath(path, shapePaint)
-    }
 
-    private fun drawCrimsonPrisms(canvas: Canvas, w: Float, h: Float) {
-        // Surface 经典酒红几何棱镜三角切面
-        drawTriangle(canvas, 0f, 0f, w * 0.58f, 0f, w * 0.22f, h * 0.56f, Color.argb(36, 255, 110, 150))
-        drawTriangle(canvas, w * 0.58f, 0f, w * 1.25f, 0f, w * 0.76f, h * 0.48f, Color.argb(28, 255, 180, 200))
-        drawTriangle(canvas, w * 0.22f, h * 0.56f, w * 0.76f, h * 0.48f, w * 0.45f, h, Color.argb(40, 220, 40, 100))
-        drawTriangle(canvas, w * 0.76f, h * 0.48f, w * 1.40f, h * 0.20f, w * 1.20f, h, Color.argb(30, 180, 30, 90))
-        drawTriangle(canvas, -w * 0.10f, h * 0.40f, w * 0.22f, h * 0.56f, w * 0.08f, h, Color.argb(24, 255, 255, 255))
-    }
-
-    private fun drawVioletRings(canvas: Canvas, w: Float, h: Float) {
-        // Win8.1 经典深紫同心圆环与星环光影
-        shapePaint.color = Color.argb(30, 170, 120, 255)
-        canvas.drawCircle(w * 0.22f, h * 0.26f, w * 0.42f, shapePaint)
-        shapePaint.color = Color.argb(24, 210, 150, 255)
-        canvas.drawCircle(w * 0.84f, h * 0.68f, w * 0.52f, shapePaint)
-        shapePaint.color = Color.argb(20, 120, 180, 255)
-        canvas.drawCircle(w * 1.15f, h * 0.28f, w * 0.36f, shapePaint)
-
-        strokePaint.color = Color.argb(42, 255, 255, 255)
-        strokePaint.strokeWidth = 2.5f
-        canvas.drawCircle(w * 0.22f, h * 0.26f, w * 0.28f, strokePaint)
-        canvas.drawCircle(w * 0.84f, h * 0.68f, w * 0.34f, strokePaint)
-    }
-
-    private fun drawAmberShards(canvas: Canvas, w: Float, h: Float) {
-        // Win8.1 琥珀暖橙锐利折射条块
-        shapePaint.color = Color.argb(38, 255, 165, 50)
-        drawSlantBand(canvas, w * 0.10f, w * 0.32f, h)
-        shapePaint.color = Color.argb(28, 255, 210, 100)
-        drawSlantBand(canvas, w * 0.36f, w * 0.46f, h)
-        shapePaint.color = Color.argb(32, 255, 110, 40)
-        drawSlantBand(canvas, w * 0.62f, w * 0.96f, h)
-        shapePaint.color = Color.argb(24, 255, 220, 140)
-        drawSlantBand(canvas, w * 1.04f, w * 1.28f, h)
-    }
-
-    private fun drawBotanicalCurves(canvas: Canvas, w: Float, h: Float) {
-        // Win8.1 墨绿大弧度浮影波纹
-        shapePaint.color = Color.argb(34, 40, 220, 150)
-        canvas.drawCircle(w * 0.12f, h * 0.88f, w * 0.56f, shapePaint)
-        shapePaint.color = Color.argb(26, 100, 255, 190)
-        canvas.drawCircle(w * 0.72f, h * 0.14f, w * 0.48f, shapePaint)
-        shapePaint.color = Color.argb(28, 0, 180, 130)
-        canvas.drawCircle(w * 1.18f, h * 0.76f, w * 0.54f, shapePaint)
+        shapePaint.color = Color.argb(56, 30, 144, 255)
+        path.reset()
+        path.moveTo(w * 0.58f, -h * 0.06f)
+        path.cubicTo(w * 0.76f, h * 0.24f, w * 0.68f, h * 0.66f, w * 0.52f, h * 1.06f)
+        path.lineTo(w * 0.84f, h * 1.06f)
+        path.cubicTo(w * 0.96f, h * 0.58f, w * 1.02f, h * 0.20f, w * 0.92f, -h * 0.06f)
+        path.close()
+        canvas.drawPath(path, shapePaint)
     }
 
     private fun drawFrostAzureRibbons(canvas: Canvas, w: Float, h: Float) {
-        // 清爽浅色 Win8 冰蓝几何光束 + 柔白折光斜带
         shapePaint.color = Color.argb(46, 56, 189, 248)
         drawSlantBand(canvas, w * 0.04f, w * 0.36f, h)
         shapePaint.color = Color.argb(120, 255, 255, 255)
@@ -190,6 +267,8 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
         shapePaint.color = Color.argb(40, 14, 165, 233)
         drawSlantBand(canvas, w * 0.92f, w * 1.32f, h)
 
+        strokePaint.pathEffect = null
+        strokePaint.strokeWidth = 2f
         strokePaint.color = Color.argb(95, 255, 255, 255)
         canvas.drawLine(w * 0.34f, 0f, w * 0.02f, h, strokePaint)
         canvas.drawLine(w * 0.84f, 0f, w * 0.52f, h, strokePaint)
@@ -206,19 +285,7 @@ class MetroParallaxBackdrop(context: Context) : View(context) {
         canvas.drawPath(path, shapePaint)
     }
 
-    private fun drawTriangle(
-        canvas: Canvas,
-        x1: Float, y1: Float,
-        x2: Float, y2: Float,
-        x3: Float, y3: Float,
-        color: Int
-    ) {
-        shapePaint.color = color
-        path.reset()
-        path.moveTo(x1, y1)
-        path.lineTo(x2, y2)
-        path.lineTo(x3, y3)
-        path.close()
-        canvas.drawPath(path, shapePaint)
+    companion object {
+        private val cachedArtBitmaps = ConcurrentHashMap<String, Bitmap>()
     }
 }

@@ -21,7 +21,7 @@ class AlbumPickerActivity : Activity() {
 
     companion object {
         private const val REQ_PICK_ALBUM_IMAGES = 9102
-        private const val MAX_PHOTOS = 12
+        private const val MAX_PHOTOS = 30
         private val ioExecutor = Executors.newSingleThreadExecutor()
     }
 
@@ -42,26 +42,53 @@ class AlbumPickerActivity : Activity() {
             return
         }
 
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        // 1. 三星设备优先拉起系统自带「图库」多选；2. 其次 Android 13+ 系统照片选择器；3. 最后兜底文档选择器
+        val candidates = buildList {
+            add(
+                Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                    type = "image/*"
+                    setPackage("com.sec.android.gallery3d")
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+            )
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                add(
+                    Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply {
+                        type = "image/*"
+                        putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, MAX_PHOTOS)
+                    }
+                )
+            }
+            add(
+                Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+            )
+            add(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+            )
         }
-        runCatching {
-            @Suppress("DEPRECATION")
-            startActivityForResult(pick, REQ_PICK_ALBUM_IMAGES)
-        }.onFailure {
-            val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
-                type = "image/*"
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            }
-            runCatching {
+
+        var launched = false
+        for (pickIntent in candidates) {
+            val ok = runCatching {
                 @Suppress("DEPRECATION")
-                startActivityForResult(fallback, REQ_PICK_ALBUM_IMAGES)
-            }.onFailure {
-                Toast.makeText(this, "无法打开系统相册", Toast.LENGTH_SHORT).show()
-                finish()
+                startActivityForResult(pickIntent, REQ_PICK_ALBUM_IMAGES)
+                true
+            }.getOrDefault(false)
+            if (ok) {
+                launched = true
+                break
             }
+        }
+        if (!launched) {
+            Toast.makeText(this, "无法打开系统相册", Toast.LENGTH_SHORT).show()
+            finish()
         }
     }
 

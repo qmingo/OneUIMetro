@@ -83,21 +83,36 @@ class MetroSystemGlyphView(
     }
 
     private fun drawSolidPhone(canvas: Canvas, cx: Float, cy: Float, s: Float) {
-        val r = s * 0.36f
+        // 严格复刻 Windows Phone 原版几何听筒：
+        // 1. 纤细修长腰身（比上一版收窄约 22%）
+        // 2. 内凹口为干净利落的 Metro 直线切面（无软塌弧度）
+        // 3. 左侧外脊平滑收敛单弧，两端耳麦/话筒为利落直边圆角方头
+        val r = s * 0.41f
+        canvas.save()
+        canvas.rotate(-22f, cx, cy)
         path.reset()
-        path.moveTo(cx - r * 0.72f, cy - r * 0.86f)
-        path.lineTo(cx - r * 0.24f, cy - r * 0.86f)
-        path.lineTo(cx - r * 0.10f, cy - r * 0.32f)
-        path.lineTo(cx - r * 0.38f, cy - r * 0.12f)
-        path.quadTo(cx - r * 0.18f, cy + r * 0.24f, cx + r * 0.14f, cy + r * 0.38f)
-        path.lineTo(cx + r * 0.34f, cy + r * 0.10f)
-        path.lineTo(cx + r * 0.86f, cy + r * 0.24f)
-        path.lineTo(cx + r * 0.86f, cy + r * 0.72f)
-        path.quadTo(cx + r * 0.86f, cy + r * 0.94f, cx + r * 0.54f, cy + r * 0.92f)
-        path.quadTo(cx - r * 0.68f, cy + r * 0.76f, cx - r * 0.92f, cy - r * 0.54f)
-        path.quadTo(cx - r * 0.94f, cy - r * 0.86f, cx - r * 0.72f, cy - r * 0.86f)
+        // 上端耳麦：左上平滑圆角过渡 -> 顶直边 -> 右上圆角 -> 右耳垫直边
+        path.moveTo(cx - r * 0.18f, cy - r * 0.78f)
+        path.quadTo(cx - r * 0.10f, cy - r * 0.92f, cx + r * 0.08f, cy - r * 0.92f)
+        path.lineTo(cx + r * 0.16f, cy - r * 0.92f)
+        path.quadTo(cx + r * 0.25f, cy - r * 0.92f, cx + r * 0.25f, cy - r * 0.82f)
+        path.lineTo(cx + r * 0.25f, cy - r * 0.48f)
+        // 内凹口：利落直线切入 -> 笔直修长内腰 -> 利落直线切出（零弧度）
+        path.lineTo(cx + r * 0.02f, cy - r * 0.40f)
+        path.lineTo(cx - r * 0.02f, cy - r * 0.34f)
+        path.lineTo(cx - r * 0.02f, cy + r * 0.34f)
+        path.lineTo(cx + r * 0.02f, cy + r * 0.40f)
+        path.lineTo(cx + r * 0.25f, cy + r * 0.48f)
+        // 下端话筒：右垫直边 -> 右下圆角 -> 底直边 -> 左下平滑圆角过渡
+        path.lineTo(cx + r * 0.25f, cy + r * 0.82f)
+        path.quadTo(cx + r * 0.25f, cy + r * 0.92f, cx + r * 0.16f, cy + r * 0.92f)
+        path.lineTo(cx + r * 0.08f, cy + r * 0.92f)
+        path.quadTo(cx - r * 0.10f, cy + r * 0.92f, cx - r * 0.18f, cy + r * 0.78f)
+        // 左侧平滑收敛的修长外脊弧线（与上下圆肩无缝相切）
+        path.cubicTo(cx - r * 0.44f, cy + r * 0.42f, cx - r * 0.44f, cy - r * 0.42f, cx - r * 0.18f, cy - r * 0.78f)
         path.close()
         canvas.drawPath(path, fillPaint)
+        canvas.restore()
     }
 
     private fun drawSolidSms(canvas: Canvas, cx: Float, cy: Float, s: Float) {

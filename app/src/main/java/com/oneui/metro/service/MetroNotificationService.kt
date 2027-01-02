@@ -238,7 +238,7 @@ class MetroNotificationService : NotificationListenerService() {
         val pkg = sbn?.packageName ?: return
         if (pkg == "android" || pkg == "com.android.systemui") return
         pushPackageNotificationState(pkg)
-        if (liveActivityPackageCategory.containsKey(pkg)) {
+        if (liveActivityPackageCategory.containsKey(pkg) || pkg == "com.samsung.android.app.sreminder") {
             scheduleLiveActivityScan()
         }
 
@@ -267,7 +267,7 @@ class MetroNotificationService : NotificationListenerService() {
         val pkg = sbn?.packageName ?: return
         if (pkg == "android" || pkg == "com.android.systemui") return
         pushPackageNotificationState(pkg)
-        if (liveActivityPackageCategory.containsKey(pkg)) {
+        if (liveActivityPackageCategory.containsKey(pkg) || pkg == "com.samsung.android.app.sreminder") {
             scheduleLiveActivityScan()
         }
     }
@@ -277,14 +277,73 @@ class MetroNotificationService : NotificationListenerService() {
         val activeList = runCatching { activeNotifications }.getOrNull().orEmpty()
         var best: com.oneui.metro.model.LiveActivityState? = null
         var bestScore = -1L
+        val activeMapPkg = activeList.firstOrNull {
+            it.packageName == "com.baidu.BaiduMap" || it.packageName == "com.autonavi.minimap"
+        }?.packageName
+
         for (sbn in activeList) {
             val pkg = sbn.packageName ?: continue
-            val cat = liveActivityPackageCategory[pkg] ?: continue
             val notif = sbn.notification ?: continue
+            val extras = notif.extras
+            val isSamsungNowBar = pkg == "com.samsung.android.app.sreminder" && (
+                notif.channelId == "CHANNEL_ID_NOW_BAR" ||
+                    !extras?.getCharSequence("android.ongoingActivityNoti.primaryInfo").isNullOrBlank() ||
+                    !extras?.getCharSequence("android.ongoingActivityNoti.nowbarPrimaryInfo").isNullOrBlank()
+                )
+
+            if (isSamsungNowBar) {
+                val pInfo = extras?.getCharSequence("android.ongoingActivityNoti.nowbarPrimaryInfo")?.toString()?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: extras?.getCharSequence("android.ongoingActivityNoti.primaryInfo")?.toString()?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    ?: extras?.getCharSequence("android.ongoingActivityNoti.chipExpandedText")?.toString()?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    ?: extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+                val sInfo = extras?.getCharSequence("android.ongoingActivityNoti.secondaryInfo")?.toString()?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: extras?.getCharSequence("android.ongoingActivityNoti.nowbarSecondaryInfo")?.toString()?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    ?: extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+                val mergedNow = "$pInfo $sInfo".trim()
+                if (mergedNow.isNotBlank()) {
+                    val cat = when {
+                        mergedNow.contains("行驶") || mergedNow.contains("导航") || mergedNow.contains("转") ||
+                            mergedNow.contains("出口") || mergedNow.contains("前方") || mergedNow.contains("到达") -> "导航"
+                        mergedNow.contains("骑手") || mergedNow.contains("送达") || mergedNow.contains("配送") ||
+                            mergedNow.contains("外卖") -> "外卖"
+                        mergedNow.contains("司机") || mergedNow.contains("上车") || mergedNow.contains("车牌") ||
+                            mergedNow.contains("打车") -> "打车"
+                        mergedNow.contains("航班") || mergedNow.contains("登机") || mergedNow.contains("列车") ||
+                            mergedNow.contains("检票") -> "出行"
+                        mergedNow.contains("快递") || mergedNow.contains("派送") || mergedNow.contains("取件") -> "快递"
+                        else -> "实时窗"
+                    }
+                    val targetPkg = if (cat == "导航" && activeMapPkg != null) activeMapPkg else pkg
+                    // 三星实时窗（Now Bar）官方聚合了最详尽的实况信息，赋予最高权重
+                    val score = 500_000_000_000L + (mergedNow.length.coerceAtMost(120) * 1000L) + (sbn.postTime / 1000L)
+                    if (score > bestScore) {
+                        bestScore = score
+                        best = com.oneui.metro.model.LiveActivityState(
+                            packageName = targetPkg,
+                            category = cat,
+                            title = pInfo.ifBlank { cat },
+                            detail = sInfo.ifBlank { pInfo },
+                            updatedAt = sbn.postTime
+                        )
+                    }
+                }
+                continue
+            }
+
+            val cat = liveActivityPackageCategory[pkg] ?: continue
             val (title, detail) = extractRichNotificationText(notif, cat)
             val merged = "$title $detail".trim()
             if (merged.isBlank()) continue
-            val isOngoing = (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
+            val isOngoing = (notif.flags and (
+                Notification.FLAG_ONGOING_EVENT or
+                    Notification.FLAG_FOREGROUND_SERVICE or
+                    Notification.FLAG_NO_CLEAR
+                )) != 0
             val isNavCategory = notif.category == Notification.CATEGORY_NAVIGATION
             val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
             if (isGroupSummary) continue

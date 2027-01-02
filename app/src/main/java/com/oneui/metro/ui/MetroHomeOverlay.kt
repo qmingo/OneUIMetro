@@ -5,18 +5,23 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.AlarmManager
 import android.app.AlertDialog
+import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.pm.ResolveInfo
 import android.os.Process
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -84,6 +89,7 @@ import com.oneui.metro.model.ThemeStyle
 import com.oneui.metro.model.TileSize
 import com.oneui.metro.model.WeatherData
 import com.oneui.metro.service.NewsFetcher
+import com.oneui.metro.service.UpdateChecker
 import com.oneui.metro.service.WeatherFetcher
 import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
@@ -494,6 +500,10 @@ class MetroHomeOverlay(
     private val topChromeGlyphs = mutableListOf<TextView>()
     private var bottomAllAppsCircle: TextView? = null
     private var bottomAllAppsHint: TextView? = null
+    private var bottomUpdateBadge: TextView? = null
+    private var wpBottomUpdateBadge: TextView? = null
+    private var availableUpdateRelease: UpdateChecker.ReleaseInfo? = null
+    @Volatile private var desktopUpdateChecking: Boolean = false
     private var bottomCharmGlyph: TextView? = null
     private val groupHeaderViews = mutableListOf<TextView>()
     private var userAvatarLetterView: TextView? = null
@@ -574,6 +584,16 @@ class MetroHomeOverlay(
     private var currentCalendarEvents: List<CalendarEventItem> = emptyList()
     private var currentWallpaperBytes: ByteArray? = MetroConfig.loadLocalWallpaper(context)
     private var cachedWallpaperBitmap: Bitmap? = null
+    private var cachedSystemDesktopWallpaper: Bitmap? = null
+    private var cachedSystemDesktopWallpaperKey: String = ""
+    @Volatile private var systemWallpaperLoading: Boolean = false
+    private var wallpaperChangedReceiverRegistered: Boolean = false
+    private val wallpaperChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            cachedSystemDesktopWallpaperKey = ""
+            handler.post { requestSystemDesktopWallpaperAsync(force = true) }
+        }
+    }
     private var cachedAlbumArtBitmap: Bitmap? = null
     private var cachedAlbumArtHash: Int = 0
 
@@ -785,6 +805,8 @@ class MetroHomeOverlay(
         topChromeGlyphs.forEach { it.setTextColor(glyphColor) }
         bottomCharmGlyph?.setTextColor(glyphColor)
         bottomAllAppsHint?.setTextColor(hintColor)
+        applyUpdateBadgeStyle(bottomUpdateBadge, darkFg)
+        applyUpdateBadgeStyle(wpBottomUpdateBadge, darkFg)
         bottomAllAppsCircle?.let { btn ->
             btn.setTextColor(if (darkFg) Color.parseColor("#0F172A") else Color.parseColor("#EEFFFFFF"))
             btn.background = GradientDrawable().apply {
@@ -824,12 +846,14 @@ class MetroHomeOverlay(
                 }
             )
             applyChromeForegroundColors()
+            updateDesktopPreviewTile()
             return
         }
         if (isActiveWp7OuterMode()) {
             setBackgroundColor(if (isLightAppearance()) Color.WHITE else Color.BLACK)
             parallaxBackdrop.setPreset(effectivePreset, solidBase = false)
             applyChromeForegroundColors()
+            updateDesktopPreviewTile()
             return
         }
         // Win8 预置背景（深海光束/极光绸带等）所见即所得，始终按预置原色绘制
@@ -853,6 +877,7 @@ class MetroHomeOverlay(
             }
         }
         applyChromeForegroundColors()
+        updateDesktopPreviewTile()
     }
 
     private fun setupInsets() {
@@ -1046,6 +1071,17 @@ class MetroHomeOverlay(
             bottomAllAppsHint = allAppsHint
             footer.addView(allAppsBtn)
             footer.addView(allAppsHint, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            val updBadge = TextView(context).apply {
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                visibility = View.GONE
+                setOnClickListener { showDesktopUpdateDialog() }
+            }
+            bottomUpdateBadge = updBadge
+            footer.addView(updBadge, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (10 * density).toInt()
+            })
             val charmBtn = makeBareTopGlyph("≡") { openCharmBar() }
             bottomCharmGlyph = charmBtn
             footer.addView(charmBtn)
@@ -5025,6 +5061,22 @@ class MetroHomeOverlay(
         bar.addView(gCharm)
         bar.addView(makeGap(4))
         bar.addView(gSet)
+        val wpUpd = TextView(context).apply {
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+            visibility = View.GONE
+            setOnClickListener { showDesktopUpdateDialog() }
+        }
+        wpBottomUpdateBadge = wpUpd
+        applyUpdateBadgeStyle(wpUpd, useDarkFg)
+        availableUpdateRelease?.let { info ->
+            wpUpd.text = "↑ ${info.tagName}"
+            wpUpd.visibility = View.VISIBLE
+        }
+        bar.addView(wpUpd, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            marginStart = (6 * density).toInt()
+        })
         bar.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
 
         val allAppsRow = LinearLayout(context).apply {
@@ -5203,8 +5255,25 @@ class MetroHomeOverlay(
     private fun updateDesktopPreviewTile() {
         val wpView = desktopPreviewView
         val bgView = desktopBackdropPreview
-        bgView?.setPreset(config.bgPreset, solidBase = true)
+        bgView?.setPreset(resolveEffectiveBgPreset(), solidBase = true)
         if (wpView != null) {
+            // 1. 优先显示真实 One UI 系统桌面壁纸（支持折叠屏内外屏与动态壁纸缩略图）
+            val sysBmp = cachedSystemDesktopWallpaper?.takeIf { !it.isRecycled }
+            val desiredKey = currentDesktopWallpaperScreenKey()
+            if (sysBmp != null && cachedSystemDesktopWallpaperKey == desiredKey) {
+                wpView.setImageBitmap(sysBmp)
+                wpView.visibility = View.VISIBLE
+                return
+            }
+            if (!isPreviewMode) {
+                requestSystemDesktopWallpaperAsync(force = false)
+            }
+            if (sysBmp != null) {
+                wpView.setImageBitmap(sysBmp)
+                wpView.visibility = View.VISIBLE
+                return
+            }
+            // 2. 未获取到系统壁纸时，回退显示 Metro 自定义背景图或预置壁纸
             val bmp = cachedWallpaperBitmap?.takeIf { !it.isRecycled }
             if (bmp != null) {
                 wpView.setImageBitmap(bmp)
@@ -5214,6 +5283,121 @@ class MetroHomeOverlay(
             wpView.setImageDrawable(null)
             wpView.visibility = View.GONE
         }
+    }
+
+    private fun currentDesktopWallpaperScreenKey(): String {
+        val dm = resources.displayMetrics
+        val minPx = minOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
+        val maxPx = maxOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
+        val aspect = maxPx.toFloat() / minPx.toFloat()
+        val isSub = resources.configuration.smallestScreenWidthDp < 540 && aspect >= 2.0f
+        return if (isSub) "sub" else "phone"
+    }
+
+    private fun requestSystemDesktopWallpaperAsync(force: Boolean) {
+        val desiredKey = currentDesktopWallpaperScreenKey()
+        if (!force && cachedSystemDesktopWallpaperKey == desiredKey &&
+            cachedSystemDesktopWallpaper?.isRecycled == false
+        ) return
+        if (systemWallpaperLoading) return
+        systemWallpaperLoading = true
+        val appCtx = context.applicationContext ?: context
+        Thread {
+            val loaded = runCatching { loadSystemDesktopWallpaperThumb(appCtx, desiredKey == "sub") }.getOrNull()
+            handler.post {
+                systemWallpaperLoading = false
+                if (loaded != null && !loaded.isRecycled) {
+                    val old = cachedSystemDesktopWallpaper
+                    cachedSystemDesktopWallpaper = loaded
+                    cachedSystemDesktopWallpaperKey = desiredKey
+                    if (old != null && old !== loaded && !old.isRecycled) {
+                        old.recycle()
+                    }
+                    desktopPreviewView?.let { v ->
+                        v.setImageBitmap(loaded)
+                        v.visibility = View.VISIBLE
+                    }
+                } else {
+                    // 避免失败时无限重复触发，记录当前屏 key；壁纸变化广播后会重置
+                    cachedSystemDesktopWallpaperKey = desiredKey
+                }
+            }
+        }.start()
+    }
+
+    private fun loadSystemDesktopWallpaperThumb(ctx: Context, isSubScreen: Boolean): Bitmap? {
+        val wm = WallpaperManager.getInstance(ctx)
+        val flagSystem = WallpaperManager.FLAG_SYSTEM
+        // 三星 One UI 折叠屏 flag：FLAG_DISPLAY_PHONE = 4，FLAG_DISPLAY_SUB = 16
+        val preferredWhich = if (isSubScreen) (flagSystem or 16) else (flagSystem or 4)
+        val candidateWhichs = intArrayOf(preferredWhich, flagSystem)
+
+        // 1. 优先尝试三星 WallpaperManager.semGetDrawable(which)（兼容静态与三星分层/动态壁纸）
+        for (which in candidateWhichs) {
+            val drawable = runCatching {
+                val m = wm.javaClass.getMethod("semGetDrawable", Int::class.javaPrimitiveType)
+                m.invoke(wm, which) as? Drawable
+            }.getOrNull()
+            val bmp = drawableToThumbBitmap(drawable, 512)
+            if (bmp != null) return bmp
+        }
+
+        // 2. 尝试 getWallpaperFile(which) 采样解码（极低内存占用）
+        for (which in candidateWhichs) {
+            val bmp = runCatching {
+                wm.getWallpaperFile(which)?.use { pfd ->
+                    val fd = pfd.fileDescriptor
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFileDescriptor(fd, null, bounds)
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        var sample = 1
+                        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 640) {
+                            sample *= 2
+                        }
+                        val opts = BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.RGB_565
+                        }
+                        BitmapFactory.decodeFileDescriptor(fd, null, opts)
+                    } else null
+                }
+            }.getOrNull()
+            if (bmp != null) return bmp
+        }
+
+        // 3. 尝试标准 WallpaperManager.peekFastDrawable / peekDrawable / drawable
+        val stdDrawable = runCatching { wm.peekFastDrawable() }.getOrNull()
+            ?: runCatching { wm.peekDrawable() }.getOrNull()
+            ?: runCatching { wm.drawable }.getOrNull()
+        drawableToThumbBitmap(stdDrawable, 512)?.let { return it }
+
+        // 4. 动态壁纸兜底缩略图
+        val liveThumb = runCatching { wm.wallpaperInfo?.loadThumbnail(ctx.packageManager) }.getOrNull()
+        return drawableToThumbBitmap(liveThumb, 512)
+    }
+
+    private fun drawableToThumbBitmap(drawable: Drawable?, maxSide: Int): Bitmap? {
+        if (drawable == null) return null
+        if (drawable is BitmapDrawable) {
+            val src = drawable.bitmap ?: return null
+            if (src.isRecycled || src.width <= 0 || src.height <= 0) return null
+            val scale = (maxSide.toFloat() / maxOf(src.width, src.height).toFloat()).coerceAtMost(1f)
+            val tw = (src.width * scale).toInt().coerceAtLeast(1)
+            val th = (src.height * scale).toInt().coerceAtLeast(1)
+            return runCatching { Bitmap.createScaledBitmap(src, tw, th, true) }.getOrNull()
+        }
+        val iw = drawable.intrinsicWidth.takeIf { it > 0 } ?: maxSide
+        val ih = drawable.intrinsicHeight.takeIf { it > 0 } ?: maxSide
+        val scale = (maxSide.toFloat() / maxOf(iw, ih).toFloat()).coerceAtMost(1f)
+        val tw = (iw * scale).toInt().coerceAtLeast(1)
+        val th = (ih * scale).toInt().coerceAtLeast(1)
+        return runCatching {
+            val out = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565)
+            val canvas = Canvas(out)
+            drawable.setBounds(0, 0, tw, th)
+            drawable.draw(canvas)
+            out
+        }.getOrNull()
     }
 
     private fun buildMiniMonthCalendarView(): LinearLayout {
@@ -5417,9 +5601,10 @@ class MetroHomeOverlay(
                     }
                     petTilesMap[id] = PetTileData(id, kind.label, kind.id, color)
                     MetroConfig.savePetTiles(context, petTilesMap)
-                    pinnedTiles.add(PinnedTile("${PinnedTile.PET_PREFIX}$id", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, color))
+                    pinnedTiles.add(PinnedTile("${PinnedTile.PET_PREFIX}$id", TileSize.MEDIUM, resolveAppendGroup(), color))
                     persistCustomPins()
                     populateTiles()
+                    scrollToEndAfterAdd()
                     Toast.makeText(context, "已领养「${kind.label}」，点它摸头会冒爱心哦", Toast.LENGTH_SHORT).show()
                 }
                 .show()
@@ -5491,9 +5676,10 @@ class MetroHomeOverlay(
         val today = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
         habitTilesMap[id] = HabitTileData(id, title, unit, target, 0, today, 0, color)
         MetroConfig.saveHabitTiles(context, habitTilesMap)
-        pinnedTiles.add(PinnedTile("${PinnedTile.HABIT_PREFIX}$id", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, color))
+        pinnedTiles.add(PinnedTile("${PinnedTile.HABIT_PREFIX}$id", TileSize.MEDIUM, resolveAppendGroup(), color))
         persistCustomPins()
         populateTiles()
+        scrollToEndAfterAdd()
         Toast.makeText(context, "已创建「$title」打卡磁贴，点击磁贴即可 +1", Toast.LENGTH_SHORT).show()
     }
 
@@ -5647,10 +5833,11 @@ class MetroHomeOverlay(
                     MetroConfig.saveCountdowns(context, countdownsMap)
                     val pinId = "${PinnedTile.COUNTDOWN_PREFIX}$id"
                     if (existing == null && pinnedTiles.none { it.packageName == pinId }) {
-                        pinnedTiles.add(PinnedTile(pinId, TileSize.MEDIUM, PinnedTile.GROUP_DAILY, color))
+                        pinnedTiles.add(PinnedTile(pinId, TileSize.MEDIUM, resolveAppendGroup(), color))
                         persistCustomPins()
                     }
                     populateTiles()
+                    scrollToEndAfterAdd()
                     Toast.makeText(context, "已保存「$title」", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("取消", null)
@@ -5693,9 +5880,10 @@ class MetroHomeOverlay(
                     val color = Color.parseColor("#D97706")
                     noteTilesMap[id] = NoteTileData(id, title, lines, color)
                     MetroConfig.saveNoteTiles(context, noteTilesMap)
-                    pinnedTiles.add(PinnedTile("${PinnedTile.NOTE_PREFIX}$id", TileSize.WIDE, PinnedTile.GROUP_DAILY, color))
+                    pinnedTiles.add(PinnedTile("${PinnedTile.NOTE_PREFIX}$id", TileSize.WIDE, resolveAppendGroup(), color))
                     persistCustomPins()
                     populateTiles()
+                    scrollToEndAfterAdd()
                     Toast.makeText(context, "已创建便签「$title」", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("取消", null)
@@ -5787,9 +5975,10 @@ class MetroHomeOverlay(
                             val rc = MetroColorExtractor.getCached(rightApp.packageName) ?: Color.parseColor("#008A17")
                             appPairsMap[id] = AppPairTileData(id, title, leftApp.packageName, rightApp.packageName, lc, rc)
                             MetroConfig.saveAppPairs(context, appPairsMap)
-                            pinnedTiles.add(PinnedTile("${PinnedTile.PAIR_PREFIX}$id", TileSize.WIDE, PinnedTile.DEFAULT_GROUP, lc))
+                            pinnedTiles.add(PinnedTile("${PinnedTile.PAIR_PREFIX}$id", TileSize.WIDE, resolveAppendGroup(), lc))
                             persistCustomPins()
                             populateTiles()
+                            scrollToEndAfterAdd()
                             Toast.makeText(context, "已创建分屏组合「$title」", Toast.LENGTH_SHORT).show()
                         }
                         .show()
@@ -5994,10 +6183,11 @@ class MetroHomeOverlay(
                 MetroConfig.saveCustomAlbums(context, customAlbumsMap)
                 val pinId = "${PinnedTile.ALBUM_PREFIX}$albumId"
                 if (isNew && pinnedTiles.none { it.packageName == pinId }) {
-                    pinnedTiles.add(PinnedTile(pinId, TileSize.MEDIUM, PinnedTile.GROUP_DAILY, null))
+                    pinnedTiles.add(PinnedTile(pinId, TileSize.MEDIUM, resolveAppendGroup(), null))
                     persistCustomPins()
                 }
                 populateTiles()
+                scrollToEndAfterAdd()
                 Toast.makeText(context, "相册磁贴「$title」已就绪（${files.size} 张照片）", Toast.LENGTH_SHORT).show()
             }
         }
@@ -6240,9 +6430,10 @@ class MetroHomeOverlay(
     private fun attachBoundWidgetTile(widgetId: Int, label: String, size: TileSize) {
         widgetLabelsMap[widgetId] = label
         MetroConfig.saveWidgetLabels(context, widgetLabelsMap)
-        pinnedTiles.add(PinnedTile("${PinnedTile.WIDGET_PREFIX}$widgetId", size, PinnedTile.DEFAULT_GROUP, null))
+        pinnedTiles.add(PinnedTile("${PinnedTile.WIDGET_PREFIX}$widgetId", size, resolveAppendGroup(), null))
         persistCustomPins()
         populateTiles()
+        scrollToEndAfterAdd()
         widgetHostManager?.setListening(isActive)
         Toast.makeText(context, "已添加小组件「$label」（长按可调尺寸或移除）", Toast.LENGTH_SHORT).show()
     }
@@ -6260,9 +6451,10 @@ class MetroHomeOverlay(
             Toast.makeText(context, "已取消固定「$label」磁贴", Toast.LENGTH_SHORT).show()
             return
         }
-        pinnedTiles.add(PinnedTile(id, defaultSize, PinnedTile.DEFAULT_GROUP, null))
+        pinnedTiles.add(PinnedTile(id, defaultSize, resolveAppendGroup(), null))
         persistCustomPins()
         populateTiles()
+        scrollToEndAfterAdd()
         Toast.makeText(context, "已固定「$label」磁贴", Toast.LENGTH_SHORT).show()
     }
 
@@ -6387,9 +6579,10 @@ class MetroHomeOverlay(
         val feed = CustomNewsFeedData(fid, name, url, color)
         customNewsFeedsMap[fid] = feed
         MetroConfig.saveCustomNewsFeeds(context, customNewsFeedsMap)
-        pinnedTiles.add(PinnedTile("${PinnedTile.NEWS_PREFIX}$fid", TileSize.WIDE, PinnedTile.DEFAULT_GROUP, color))
+        pinnedTiles.add(PinnedTile("${PinnedTile.NEWS_PREFIX}$fid", TileSize.WIDE, resolveAppendGroup(), color))
         persistCustomPins()
         populateTiles()
+        scrollToEndAfterAdd()
         MetroConfig.requestCustomNewsSync(context, feed, force = true)
         Toast.makeText(context, "已添加「$name」资讯磁贴，正在拉取头条...", Toast.LENGTH_SHORT).show()
     }
@@ -6399,14 +6592,39 @@ class MetroHomeOverlay(
             Toast.makeText(context, "「$label」磁贴已在开始屏幕上", Toast.LENGTH_SHORT).show()
             return
         }
-        pinnedTiles.add(PinnedTile(id, defaultSize, PinnedTile.DEFAULT_GROUP, null))
+        pinnedTiles.add(PinnedTile(id, defaultSize, resolveAppendGroup(), null))
         persistCustomPins()
         populateTiles()
+        scrollToEndAfterAdd()
         Toast.makeText(context, "已固定「$label」磁贴", Toast.LENGTH_SHORT).show()
     }
 
     private fun promptPinContactTile() {
         pickContactFromSystem()
+    }
+
+    /** 统一将新增卡片追加到当前最后一个有磁贴的分组末尾（竖屏即整个桌面最下方，横屏即最右侧） */
+    private fun resolveAppendGroup(): String {
+        val lastOrdered = groupOrder.lastOrNull { g -> pinnedTiles.any { it.group == g } }
+        return lastOrdered ?: pinnedTiles.lastOrNull()?.group ?: PinnedTile.DEFAULT_GROUP
+    }
+
+    /** 新增卡片后自动平滑滚动至最底部（竖屏）或最右侧（横屏） */
+    private fun scrollToEndAfterAdd() {
+        postDelayed({
+            activeVScroll?.let { vs ->
+                val child = vs.getChildAt(0)
+                if (child != null) {
+                    vs.smoothScrollTo(0, (child.height - vs.height).coerceAtLeast(0))
+                }
+            }
+            activeHScroll?.let { hs ->
+                val child = hs.getChildAt(0)
+                if (child != null) {
+                    hs.smoothScrollTo((child.width - hs.width).coerceAtLeast(0), 0)
+                }
+            }
+        }, 120L)
     }
 
     private fun pickContactFromSystem() {
@@ -6468,9 +6686,10 @@ class MetroHomeOverlay(
                 val cid = "c${System.currentTimeMillis()}"
                 contactTilesMap[cid] = ContactTileData(cid, name, phone, color, b64)
                 MetroConfig.saveContactTiles(context, contactTilesMap)
-                pinnedTiles.add(PinnedTile("${PinnedTile.CONTACT_PREFIX}$cid", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, null))
+                pinnedTiles.add(PinnedTile("${PinnedTile.CONTACT_PREFIX}$cid", TileSize.MEDIUM, resolveAppendGroup(), null))
                 persistCustomPins()
                 populateTiles()
+                scrollToEndAfterAdd()
                 if (peopleHubOverlay.visibility == View.VISIBLE) {
                     refreshPeopleHubZeroPermList()
                 }
@@ -6811,9 +7030,10 @@ class MetroHomeOverlay(
                 val b64 = photoBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 contactTilesMap[cid] = ContactTileData(cid, item.name, item.phone, item.color, b64)
                 MetroConfig.saveContactTiles(context, contactTilesMap)
-                pinnedTiles.add(PinnedTile("${PinnedTile.CONTACT_PREFIX}$cid", TileSize.MEDIUM, PinnedTile.GROUP_DAILY, null))
+                pinnedTiles.add(PinnedTile("${PinnedTile.CONTACT_PREFIX}$cid", TileSize.MEDIUM, resolveAppendGroup(), null))
                 persistCustomPins()
                 populateTiles()
+                scrollToEndAfterAdd()
                 peopleHubAdapter?.notifyDataSetChanged()
                 Toast.makeText(context, "已将「${item.name}」固定到开始屏幕", Toast.LENGTH_SHORT).show()
             })
@@ -8283,7 +8503,120 @@ class MetroHomeOverlay(
                 launcherAppsCallbackRegistered = true
             }
         }
+        if (!isPreviewMode && !wallpaperChangedReceiverRegistered) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                val filter = IntentFilter(Intent.ACTION_WALLPAPER_CHANGED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(wallpaperChangedReceiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    context.registerReceiver(wallpaperChangedReceiver, filter)
+                }
+                wallpaperChangedReceiverRegistered = true
+            }
+        }
         setActive(true)
+        if (!isPreviewMode) {
+            requestSystemDesktopWallpaperAsync(force = false)
+            checkDesktopUpdateSilently()
+        }
+    }
+
+    private fun applyUpdateBadgeStyle(tv: TextView?, darkFg: Boolean) {
+        tv ?: return
+        tv.setTextColor(if (darkFg) Color.parseColor("#0369A1") else Color.parseColor("#E0F2FE"))
+        tv.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 14f * density
+            setColor(if (darkFg) Color.parseColor("#180284C7") else Color.parseColor("#280EA5E9"))
+            setStroke(
+                (1f * density).toInt().coerceAtLeast(1),
+                if (darkFg) Color.parseColor("#550284C7") else Color.parseColor("#6638BDF8")
+            )
+        }
+    }
+
+    private fun updateBottomUpdateBadges() {
+        val info = availableUpdateRelease
+        if (info == null) {
+            bottomUpdateBadge?.visibility = View.GONE
+            wpBottomUpdateBadge?.visibility = View.GONE
+            return
+        }
+        bottomUpdateBadge?.let {
+            it.text = "↑ 发现新版本 ${info.tagName}"
+            it.visibility = View.VISIBLE
+        }
+        wpBottomUpdateBadge?.let {
+            it.text = "↑ ${info.tagName}"
+            it.visibility = View.VISIBLE
+        }
+    }
+
+    private fun checkDesktopUpdateSilently() {
+        val appCtx = context.applicationContext ?: context
+        val curVer = UpdateChecker.getCurrentVersionName(appCtx, MetroConfig.MODULE_PACKAGE)
+        // 1. 先检查本地缓存，若已有未忽略的新版本立刻亮起底部文字标签
+        UpdateChecker.loadCachedRelease(appCtx)?.let { cached ->
+            if (UpdateChecker.isNewerVersion(cached.versionName, curVer) &&
+                !UpdateChecker.isVersionIgnored(appCtx, cached.versionName)
+            ) {
+                availableUpdateRelease = cached
+                updateBottomUpdateBadges()
+            } else {
+                availableUpdateRelease = null
+                updateBottomUpdateBadges()
+            }
+        }
+        // 2. 严格遵循 24 小时冷却，零后台常驻耗电
+        if (!UpdateChecker.shouldRunDesktopCheck(appCtx) || desktopUpdateChecking) return
+        desktopUpdateChecking = true
+        Thread {
+            val info = runCatching { UpdateChecker.fetchLatestRelease() }.getOrNull()
+            runCatching { UpdateChecker.markDesktopCheckedNow(appCtx) }
+            if (info != null) {
+                runCatching { UpdateChecker.saveCachedRelease(appCtx, info) }
+            }
+            handler.post {
+                desktopUpdateChecking = false
+                if (info != null &&
+                    UpdateChecker.isNewerVersion(info.versionName, curVer) &&
+                    !UpdateChecker.isVersionIgnored(appCtx, info.versionName)
+                ) {
+                    availableUpdateRelease = info
+                } else if (info != null) {
+                    availableUpdateRelease = null
+                }
+                updateBottomUpdateBadges()
+            }
+        }.start()
+    }
+
+    private fun showDesktopUpdateDialog() {
+        val info = availableUpdateRelease ?: return
+        val appCtx = context.applicationContext ?: context
+        val curVer = UpdateChecker.getCurrentVersionName(appCtx, MetroConfig.MODULE_PACKAGE)
+        val notes = info.releaseNotes.ifBlank { "前往发布页查看更新详情并下载安装包。" }.take(1200)
+        runCatching {
+            AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("发现新版本 ${info.tagName}（当前 v$curVer）")
+                .setMessage(notes)
+                .setPositiveButton("直接下载安装包") { _, _ ->
+                    val url = info.apkDownloadUrl ?: info.htmlUrl
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }
+                }
+                .setNeutralButton("忽略此版本") { _, _ ->
+                    UpdateChecker.ignoreVersion(appCtx, info.versionName)
+                    availableUpdateRelease = null
+                    updateBottomUpdateBadges()
+                }
+                .setNegativeButton("稍后再说", null)
+                .show()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -8293,6 +8626,10 @@ class MetroHomeOverlay(
                 la?.unregisterCallback(launcherAppsCallback)
             }
             launcherAppsCallbackRegistered = false
+        }
+        if (wallpaperChangedReceiverRegistered) {
+            runCatching { context.unregisterReceiver(wallpaperChangedReceiver) }
+            wallpaperChangedReceiverRegistered = false
         }
         setActive(false)
         super.onDetachedFromWindow()

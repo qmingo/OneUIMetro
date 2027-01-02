@@ -45,16 +45,16 @@ enum class BgPreset(
     val previewColors: IntArray,
     val isLight: Boolean = false
 ) {
-    DEEP_TEAL(0, "深海光束", intArrayOf(Color.parseColor("#001A2C"), Color.parseColor("#00435C"))),
-    AURORA_RIBBON(1, "极光绸带", intArrayOf(Color.parseColor("#03222A"), Color.parseColor("#007A6E"))),
-    CRIMSON_PRISM(2, "酒红棱镜", intArrayOf(Color.parseColor("#2B0718"), Color.parseColor("#7A1638"))),
-    VIOLET_CIRCLES(3, "深紫星环", intArrayOf(Color.parseColor("#180C38"), Color.parseColor("#4B268C"))),
-    AMBER_SHARDS(4, "琥珀射线", intArrayOf(Color.parseColor("#261306"), Color.parseColor("#8C3B10"))),
-    BOTANICAL_DARK(5, "墨绿浮影", intArrayOf(Color.parseColor("#052218"), Color.parseColor("#0F5E45"))),
+    DEEP_TEAL(0, "瑞羊祥云", intArrayOf(Color.parseColor("#240750"), Color.parseColor("#511A96"))),
+    AURORA_RIBBON(1, "经典蓝环", intArrayOf(Color.parseColor("#0A3F8F"), Color.parseColor("#1362C6"))),
+    CRIMSON_PRISM(2, "翠林花涡", intArrayOf(Color.parseColor("#042923"), Color.parseColor("#065F46"))),
+    VIOLET_CIRCLES(3, "深紫烟波", intArrayOf(Color.parseColor("#1A003D"), Color.parseColor("#2E085E"))),
+    AMBER_SHARDS(4, "暖橙奇境", intArrayOf(Color.parseColor("#3D1306"), Color.parseColor("#7C2D12"))),
+    BOTANICAL_DARK(5, "钴蓝羽翼", intArrayOf(Color.parseColor("#004A94"), Color.parseColor("#0067C2"))),
     FROST_AZURE(6, "晴空浅灰", intArrayOf(Color.parseColor("#F5F9FD"), Color.parseColor("#D9EBF8")), isLight = true);
 
     companion object {
-        fun fromId(id: Int): BgPreset = entries.firstOrNull { it.id == id } ?: DEEP_TEAL
+        fun fromId(id: Int): BgPreset = entries.firstOrNull { it.id == id } ?: AURORA_RIBBON
     }
 }
 
@@ -465,7 +465,7 @@ data class MetroConfig(
     val horizontalOnWide: Boolean = true,
     val entranceAnimEnabled: Boolean = true,
     val monochromeIcons: Boolean = false,
-    val bgPreset: BgPreset = BgPreset.DEEP_TEAL,
+    val bgPreset: BgPreset = BgPreset.AURORA_RIBBON,
     val autoLocateWeather: Boolean = true,
     val uniformSystemTileColor: Boolean = false,
     val accentColorIndex: Int = 0,
@@ -741,7 +741,7 @@ data class MetroConfig(
             horizontalOnWide = prefs.getBoolean(KEY_HORIZ_WIDE, true),
             entranceAnimEnabled = prefs.getBoolean(KEY_ENTRANCE, true),
             monochromeIcons = prefs.getBoolean(KEY_MONO_ICONS, false),
-            bgPreset = BgPreset.fromId(prefs.getInt(KEY_BG_PRESET, BgPreset.DEEP_TEAL.id)),
+            bgPreset = BgPreset.fromId(prefs.getInt(KEY_BG_PRESET, BgPreset.AURORA_RIBBON.id)),
             autoLocateWeather = prefs.getBoolean(KEY_AUTO_LOCATE, true),
             uniformSystemTileColor = prefs.getBoolean(KEY_UNIFORM_SYS_COLOR, false),
             accentColorIndex = prefs.getInt(KEY_ACCENT_INDEX, 0).coerceIn(0, WIN81_ACCENT_COLORS.lastIndex),
@@ -777,7 +777,7 @@ data class MetroConfig(
                 horizontalOnWide = b.getBoolean(KEY_HORIZ_WIDE, true),
                 entranceAnimEnabled = b.getBoolean(KEY_ENTRANCE, true),
                 monochromeIcons = b.getBoolean(KEY_MONO_ICONS, false),
-                bgPreset = BgPreset.fromId(b.getInt(KEY_BG_PRESET, BgPreset.DEEP_TEAL.id)),
+                bgPreset = BgPreset.fromId(b.getInt(KEY_BG_PRESET, BgPreset.AURORA_RIBBON.id)),
                 autoLocateWeather = b.getBoolean(KEY_AUTO_LOCATE, true),
                 uniformSystemTileColor = b.getBoolean(KEY_UNIFORM_SYS_COLOR, false),
                 accentColorIndex = b.getInt(KEY_ACCENT_INDEX, 0).coerceIn(0, WIN81_ACCENT_COLORS.lastIndex),

@@ -597,11 +597,11 @@ class MetroWidgetHostManager(private val context: Context) {
             }
         }
 
-        private fun hasScrollableChild(view: View): Boolean {
-            if (view.canScrollVertically(1) || view.canScrollVertically(-1)) return true
+        private fun canScrollChildInDirection(view: View, direction: Int): Boolean {
+            if (view.canScrollVertically(direction)) return true
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) {
-                    if (hasScrollableChild(view.getChildAt(i))) return true
+                    if (canScrollChildInDirection(view.getChildAt(i), direction)) return true
                 }
             }
             return false
@@ -627,23 +627,25 @@ class MetroWidgetHostManager(private val context: Context) {
                     ignoreCurrentGestureUp = false
                     handler.removeCallbacks(longPressTask)
                     handler.postDelayed(longPressTask, ViewConfiguration.getLongPressTimeout().toLong())
-                    if (hasScrollableChild(hostView)) {
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = abs(ev.x - downX)
-                    val dy = abs(ev.y - downY)
+                    val rawDx = ev.x - downX
+                    val rawDy = ev.y - downY
+                    val dx = abs(rawDx)
+                    val dy = abs(rawDy)
                     if (dx > 10 * density || dy > 10 * density) {
                         handler.removeCallbacks(longPressTask)
                     }
-                    // 若用户明显是在横向滑动（如 WP 左滑切应用列表），归还触摸权给父容器
-                    if (dx > 18 * density && dx > dy * 1.4f) {
+                    if (dx > 14 * density && dx > dy * 1.3f) {
                         parent?.requestDisallowInterceptTouchEvent(false)
+                    } else if (dy > 10 * density && dy >= dx) {
+                        val dir = if (rawDy > 0f) -1 else 1
+                        parent?.requestDisallowInterceptTouchEvent(canScrollChildInDirection(hostView, dir))
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressTask)
+                    parent?.requestDisallowInterceptTouchEvent(false)
                     if (longPressFired) return true
                 }
             }
