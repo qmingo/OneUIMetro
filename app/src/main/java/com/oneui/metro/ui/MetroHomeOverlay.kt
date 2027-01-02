@@ -8568,7 +8568,7 @@ class MetroHomeOverlay(
                 updateBottomUpdateBadges()
             }
         }
-        // 2. 严格遵循 24 小时冷却，零后台常驻耗电
+        // 2. 严格遵循 6 小时冷却，零后台常驻耗电
         if (!UpdateChecker.shouldRunDesktopCheck(appCtx) || desktopUpdateChecking) return
         desktopUpdateChecking = true
         Thread {

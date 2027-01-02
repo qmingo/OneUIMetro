@@ -53,7 +53,7 @@ object UpdateChecker {
     fun shouldRunDesktopCheck(context: Context): Boolean {
         val sp = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
         val last = sp.getLong(KEY_DESKTOP_LAST_CHECK_MS, 0L)
-        return System.currentTimeMillis() - last > 24 * 3600_000L
+        return System.currentTimeMillis() - last > 6 * 3600_000L
     }
 
     fun markDesktopCheckedNow(context: Context) {
