@@ -30,6 +30,7 @@ class MetroCharmBar(
     private val onBackupRestore: () -> Unit,
     private val onResetLayout: () -> Unit,
     private val onSwitchNative: (() -> Unit)?,
+    private val onCheckUpdate: (() -> Unit)? = null,
     private val onDismissed: (() -> Unit)? = null
 ) : FrameLayout(context) {
 
@@ -41,6 +42,8 @@ class MetroCharmBar(
     private val statusLineView = TextView(context)
     private val charmIconViews = mutableListOf<View>()
     private val charmLabelViews = mutableListOf<TextView>()
+    private var updateBadgeDot: View? = null
+    private var updateLabelView: TextView? = null
     private var bellStrokePaint: Paint? = null
     private var bottomInsetPx: Int = 0
     private var isLightTheme: Boolean = false
@@ -167,6 +170,12 @@ class MetroCharmBar(
             hide()
             onOpenSettings()
         })
+        if (!isPreviewMode && onCheckUpdate != null) {
+            rightStrip.addView(makeCharmItem("↑", "检查更新", withRedDot = true) {
+                hide()
+                onCheckUpdate.invoke()
+            })
+        }
         if (!isPreviewMode && onSwitchNative != null) {
             rightStrip.addView(makeCharmItem("↺", "三星原生") {
                 hide()
@@ -231,12 +240,13 @@ class MetroCharmBar(
         glyph: String? = null,
         label: String,
         customIcon: View? = null,
+        withRedDot: Boolean = false,
         onClick: () -> Unit
     ): LinearLayout {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, (14 * density).toInt(), 0, (14 * density).toInt())
+            setPadding(0, (11 * density).toInt(), 0, (11 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             setOnClickListener { onClick() }
         }
@@ -264,9 +274,35 @@ class MetroCharmBar(
         charmIconViews.add(iconView)
         charmLabelViews.add(text)
         val size = (42 * density).toInt()
-        box.addView(iconView, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        if (withRedDot) {
+            val iconWrap = FrameLayout(context)
+            iconWrap.addView(iconView, LayoutParams(size, size, Gravity.CENTER))
+            val dotSize = (9 * density).toInt()
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#EF4444"))
+                    setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.WHITE)
+                }
+                visibility = View.GONE
+            }
+            updateBadgeDot = dot
+            updateLabelView = text
+            iconWrap.addView(dot, LayoutParams(dotSize, dotSize, Gravity.TOP or Gravity.END).apply {
+                topMargin = (1 * density).toInt()
+                marginEnd = (1 * density).toInt()
+            })
+            box.addView(iconWrap, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        } else {
+            box.addView(iconView, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        }
         box.addView(text, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         return box
+    }
+
+    fun setHasUpdate(hasUpdate: Boolean, tagName: String? = null) {
+        updateBadgeDot?.visibility = if (hasUpdate) View.VISIBLE else View.GONE
+        updateLabelView?.text = if (hasUpdate && !tagName.isNullOrBlank()) "新版本" else "检查更新"
     }
 
     fun show() {

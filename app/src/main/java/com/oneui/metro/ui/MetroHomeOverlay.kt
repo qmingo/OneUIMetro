@@ -500,6 +500,7 @@ class MetroHomeOverlay(
     private val topChromeGlyphs = mutableListOf<TextView>()
     private var bottomAllAppsCircle: TextView? = null
     private var bottomAllAppsHint: TextView? = null
+    private var bottomCharmRedDot: View? = null
     private var bottomUpdateBadge: TextView? = null
     private var wpBottomUpdateBadge: TextView? = null
     private var availableUpdateRelease: UpdateChecker.ReleaseInfo? = null
@@ -1084,7 +1085,23 @@ class MetroHomeOverlay(
             })
             val charmBtn = makeBareTopGlyph("≡") { openCharmBar() }
             bottomCharmGlyph = charmBtn
-            footer.addView(charmBtn)
+            val charmWrap = FrameLayout(context)
+            charmWrap.addView(charmBtn, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            val dotPx = (7.5f * density).toInt()
+            val charmDot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#EF4444"))
+                    setStroke((1f * density).toInt().coerceAtLeast(1), Color.WHITE)
+                }
+                visibility = View.GONE
+            }
+            bottomCharmRedDot = charmDot
+            charmWrap.addView(charmDot, LayoutParams(dotPx, dotPx, Gravity.TOP or Gravity.END).apply {
+                topMargin = (2 * density).toInt()
+                marginEnd = (1 * density).toInt()
+            })
+            footer.addView(charmWrap, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             rootCol.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         applyChromeForegroundColors()
@@ -1147,6 +1164,7 @@ class MetroHomeOverlay(
             onBackupRestore = { showBackupRestoreDialog() },
             onResetLayout = { confirmResetLayout() },
             onSwitchNative = onToggleNativeFallback,
+            onCheckUpdate = { checkDesktopUpdateManual() },
             onDismissed = {
                 bottomFooterBar?.let { footer ->
                     if (footer.visibility == View.VISIBLE) {
@@ -8538,6 +8556,11 @@ class MetroHomeOverlay(
 
     private fun updateBottomUpdateBadges() {
         val info = availableUpdateRelease
+        val hasUpdate = info != null
+        bottomCharmRedDot?.visibility = if (hasUpdate) View.VISIBLE else View.GONE
+        if (::charmBar.isInitialized) {
+            charmBar.setHasUpdate(hasUpdate, info?.tagName)
+        }
         if (info == null) {
             bottomUpdateBadge?.visibility = View.GONE
             wpBottomUpdateBadge?.visibility = View.GONE
@@ -8551,6 +8574,34 @@ class MetroHomeOverlay(
             it.text = "↑ ${info.tagName}"
             it.visibility = View.VISIBLE
         }
+    }
+
+    private fun checkDesktopUpdateManual() {
+        val appCtx = context.applicationContext ?: context
+        val curVer = UpdateChecker.getCurrentVersionName(appCtx, MetroConfig.MODULE_PACKAGE)
+        Toast.makeText(context, "正在检查新版本...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val info = runCatching { UpdateChecker.fetchLatestRelease() }.getOrNull()
+            runCatching { UpdateChecker.markDesktopCheckedNow(appCtx) }
+            if (info != null) {
+                runCatching { UpdateChecker.saveCachedRelease(appCtx, info) }
+            }
+            handler.post {
+                if (info == null) {
+                    Toast.makeText(context, "暂时无法连接 GitHub，请稍后重试", Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                if (UpdateChecker.isNewerVersion(info.versionName, curVer)) {
+                    availableUpdateRelease = info
+                    updateBottomUpdateBadges()
+                    showDesktopUpdateDialog()
+                } else {
+                    availableUpdateRelease = null
+                    updateBottomUpdateBadges()
+                    Toast.makeText(context, "当前 v$curVer 已是最新版本", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
     }
 
     private fun checkDesktopUpdateSilently() {
